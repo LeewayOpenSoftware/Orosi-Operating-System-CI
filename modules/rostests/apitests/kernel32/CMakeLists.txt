@@ -139,6 +139,7 @@ list(APPEND SOURCE
     LockFileClose.c
     LockFileEx.c
     OpenFileByIdRename.c
+    LoaderLock.c
     PagingFileOpen.c
     ProcessImageNameCase.c
     ProcessMitigationPolicy.c
