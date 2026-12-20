@@ -557,7 +557,8 @@ done:
 
 /* The image is resolved and opened once, as the caller, with no write or delete sharing;
  * the final path of that handle is what is shown and what runs. User-defined drive
- * letters (subst, network) and removable media are refused. */
+ * letters (subst, network) are refused. A program on a USB stick or a CD/DVD elevates
+ * as on Windows, and the prompt names that origin. */
 static
 DWORD
 OpenElevationImage(
@@ -684,10 +685,15 @@ OpenElevationImage(
     Target[1] = L':';
     Target[2] = L'\\';
     Target[3] = UNICODE_NULL;
-    if (GetDriveTypeW(Target) != DRIVE_FIXED)
+    switch (GetDriveTypeW(Target))
     {
-        dwError = ERROR_BAD_PATHNAME;
-        goto fail;
+        case DRIVE_FIXED:
+        case DRIVE_REMOVABLE:
+        case DRIVE_CDROM:
+            break;
+        default:
+            dwError = ERROR_BAD_PATHNAME;
+            goto fail;
     }
 
     StringCchCopyW(SearchedPath, MAX_PATH, Found);

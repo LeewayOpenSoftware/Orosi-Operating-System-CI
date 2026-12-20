@@ -209,6 +209,22 @@ GetFileOrigin(PCWSTR Path, PWSTR Origin, size_t OriginChars)
     StringCchCopyW(Origin, OriginChars, L"Hard drive on this computer");
     if (Path[0] == L'\\' && Path[1] == L'\\')
         StringCchCopyW(Origin, OriginChars, L"Network location");
+    else if (Path[0] != UNICODE_NULL && Path[1] == L':' && Path[2] == L'\\')
+    {
+        WCHAR Root[4] = { Path[0], L':', L'\\', UNICODE_NULL };
+
+        switch (GetDriveTypeW(Root))
+        {
+            case DRIVE_REMOVABLE:
+                StringCchCopyW(Origin, OriginChars, L"Removable media on this computer");
+                break;
+            case DRIVE_CDROM:
+                StringCchCopyW(Origin, OriginChars, L"CD/DVD drive");
+                break;
+            default:
+                break;
+        }
+    }
 
     if (FAILED(StringCchPrintfW(StreamPath, _countof(StreamPath), L"%s:Zone.Identifier", Path)))
         return;
