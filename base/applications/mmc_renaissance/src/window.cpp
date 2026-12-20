@@ -180,7 +180,7 @@ private:
         auto names=columnsFor(active->id);while(columns)ListView_DeleteColumn(list,--columns);
         if(active->id==Module::Security&&(category==L"root"||category==L"Account Policies"||category==L"Local Policies"))names={L"Name",L"Description"}; // folder nodes, as on Windows
         if(active->id==Module::Users)names=category==L"root"?std::vector<const wchar_t*>{L"Name"}:category==L"Group"?std::vector<const wchar_t*>{L"Name",L"Description"}:names;
-        for(auto n:names){LVCOLUMNW col{LVCF_WIDTH|LVCF_TEXT};col.cx=160;col.pszText=const_cast<LPWSTR>(n);ListView_InsertColumn(list,int(columns),&col);++columns;}
+        for(auto n:names){LVCOLUMNW col{LVCF_WIDTH|LVCF_TEXT};col.cx=MulDiv(160,dpi,96);col.pszText=const_cast<LPWSTR>(n);ListView_InsertColumn(list,int(columns),&col);++columns;}
         if(active->id==Module::Policy){int widths[4]={300,110,80,standardView?240:0};for(int i=0;i<4;++i)ListView_SetColumnWidth(list,i,MulDiv(widths[i],dpi,96));} // Extended hides Path, as Windows does
     }
     void tabsFor(){ // one tab control, two uses: Policy Extended/Standard (bottom) and Event Viewer General/Details (above the detail pane)

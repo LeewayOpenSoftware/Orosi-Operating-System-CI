@@ -138,7 +138,7 @@ public:
     STDMETHODIMP GetChildItem(HSCOPEITEM a,HSCOPEITEM* b,MMC_COOKIE* c)override{return neighbor(TreeView_GetChild(tree,node(a)),b,c);}
     STDMETHODIMP GetNextItem(HSCOPEITEM a,HSCOPEITEM* b,MMC_COOKIE* c)override{return neighbor(TreeView_GetNextSibling(tree,node(a)),b,c);}
     STDMETHODIMP GetParentItem(HSCOPEITEM a,HSCOPEITEM* b,MMC_COOKIE* c)override{return neighbor(TreeView_GetParent(tree,node(a)),b,c);}
-    STDMETHODIMP InsertColumn(int i,LPCWSTR title,int format,int width)override{LVCOLUMNW c{};c.mask=LVCF_FMT|LVCF_WIDTH|LVCF_TEXT;c.fmt=format;c.cx=width>=0?width:120;c.pszText=const_cast<LPWSTR>(title);return ListView_InsertColumn(list,i,&c)>=0?S_OK:E_FAIL;}
+    STDMETHODIMP InsertColumn(int i,LPCWSTR title,int format,int width)override{LVCOLUMNW c{};c.mask=LVCF_FMT|LVCF_WIDTH|LVCF_TEXT;c.fmt=format;c.cx=width>=0?width:MulDiv(120,GetDpiForWindow(dlg),96);c.pszText=const_cast<LPWSTR>(title);return ListView_InsertColumn(list,i,&c)>=0?S_OK:E_FAIL;}
     STDMETHODIMP DeleteColumn(int i)override{return ListView_DeleteColumn(list,i)?S_OK:E_FAIL;}
     STDMETHODIMP SetColumnText(int i,LPCWSTR text)override{LVCOLUMNW c{};c.mask=LVCF_TEXT;c.pszText=const_cast<LPWSTR>(text);return ListView_SetColumn(list,i,&c)?S_OK:E_FAIL;}
     STDMETHODIMP GetColumnWidth(int i,int* w)override{if(!w)return E_POINTER;*w=ListView_GetColumnWidth(list,i);return S_OK;}
