@@ -530,6 +530,102 @@ NTSTATUS WINAPI wow64_NtCreateThread( UINT *args )
 }
 
 
+#if defined(__REACTOS__) && defined(__x86_64__)
+/* 32-bit thread stack in a WoW64 process, laid out as kernel32's BaseCreateStack does it. */
+static NTSTATUS create_stack32( HANDLE process, ULONG_PTR zero_bits, SIZE_T commit, SIZE_T reserve,
+                                INITIAL_TEB *teb )
+{
+    SECTION_IMAGE_INFORMATION info;
+    SIZE_T size, guard = 0x1000;
+    char *base = NULL, *stack;
+    void *guard_addr;
+    ULONG old;
+    NTSTATUS status;
+
+    if ((!reserve || !commit) &&
+        !NtQueryInformationProcess( process, ProcessImageInformation, &info, sizeof(info), NULL ))
+    {
+        if (!reserve) reserve = info.MaximumStackSize;
+        if (!commit) commit = info.CommittedStackSize;
+    }
+    if (!reserve) reserve = 0x100000;
+    if (!commit) commit = 0x1000;
+    commit = (commit + 0xfff) & ~(SIZE_T)0xfff;
+    if (commit >= reserve) reserve = (commit + 0xfffff) & ~(SIZE_T)0xfffff;
+    reserve = (reserve + 0xffff) & ~(SIZE_T)0xffff;
+
+    size = reserve;
+    status = NtAllocateVirtualMemory( process, (void **)&base, get_zero_bits( zero_bits ), &size,
+                                      MEM_RESERVE, PAGE_READWRITE );
+    if (!NT_SUCCESS(status)) return status;
+
+    stack = base + reserve - commit;
+    if (reserve >= commit + guard)
+        stack -= guard;
+    else
+        guard = 0;
+    size = commit + guard;
+    status = NtAllocateVirtualMemory( process, (void **)&stack, 0, &size, MEM_COMMIT, PAGE_READWRITE );
+    if (NT_SUCCESS(status) && guard)
+    {
+        guard_addr = stack;
+        size = guard;
+        status = NtProtectVirtualMemory( process, &guard_addr, &size, PAGE_GUARD | PAGE_READWRITE, &old );
+    }
+    if (!NT_SUCCESS(status))
+    {
+        size = 0;
+        NtFreeVirtualMemory( process, (void **)&base, &size, MEM_RELEASE );
+        return status;
+    }
+
+    teb->OldStackBase = NULL;
+    teb->OldStackLimit = NULL;
+    teb->StackBase = base + reserve;
+    teb->StackLimit = stack + guard;
+    teb->DeallocationStack = base;
+    return STATUS_SUCCESS;
+}
+
+/* The outputs NtCreateThreadEx callers ask for: the client id and the 32-bit TEB. */
+static void put_thread_attributes( PS_ATTRIBUTE_LIST32 *attr32, HANDLE process, HANDLE thread,
+                                   const CLIENT_ID *id )
+{
+    THREAD_BASIC_INFORMATION tbi;
+    CLIENT_ID32 id32;
+    ULONG i, count, size, teb32;
+    LONG offset;
+
+    /* TotalLength comes from the caller: never let it wrap or run past a sane list */
+    if (!attr32 || attr32->TotalLength < sizeof(attr32->TotalLength)) return;
+    count = min( (attr32->TotalLength - sizeof(attr32->TotalLength)) / sizeof(PS_ATTRIBUTE32), 32 );
+    for (i = 0; i < count; i++)
+    {
+        PS_ATTRIBUTE32 *a = &attr32->Attributes[i];
+
+        if (a->Attribute == PS_ATTRIBUTE_CLIENT_ID)
+        {
+            put_client_id( &id32, id );
+            size = min( a->Size, sizeof(id32) );
+            memcpy( ULongToPtr( a->Value ), &id32, size );
+        }
+        else if (a->Attribute == PS_ATTRIBUTE_TEB_ADDRESS)
+        {
+            teb32 = 0;
+            if (!NtQueryInformationThread( thread, ThreadBasicInformation, &tbi, sizeof(tbi), NULL ) &&
+                !NtReadVirtualMemory( process, &((TEB *)tbi.TebBaseAddress)->WowTebOffset, &offset,
+                                      sizeof(offset), NULL ))
+                teb32 = PtrToUlong( (char *)tbi.TebBaseAddress + offset );
+            size = min( a->Size, sizeof(teb32) );
+            memcpy( ULongToPtr( a->Value ), &teb32, size );
+        }
+        else continue;
+
+        if (a->ReturnLength) *(ULONG *)ULongToPtr( a->ReturnLength ) = size;
+    }
+}
+#endif
+
 /**********************************************************************
  *           wow64_NtCreateThreadEx
  */
@@ -548,17 +644,60 @@ NTSTATUS WINAPI wow64_NtCreateThreadEx( UINT *args )
     PS_ATTRIBUTE_LIST32 *attr_list32 = get_ptr( &args );
 
     struct object_attr64 attr;
-    PS_ATTRIBUTE_LIST *attr_list;
+    PS_ATTRIBUTE_LIST *attr_list = NULL;
     HANDLE handle = 0;
     NTSTATUS status;
 
     *handle_ptr = 0;
+#if defined(__REACTOS__) && defined(__x86_64__)
+    /* Our NtCreateThreadEx starts a native thread at the 64-bit RtlUserThreadStart, which would
+     * run the 32-bit start routine in long mode. Give the thread a 32-bit stack and an initial
+     * context at the 32-bit RtlUserThreadStart (eax = start, ebx = param, as on i386) and create
+     * it through NtCreateThread's WoW64 path, which is how kernel32 creates threads. */
+    (void)attr_list;
+    if (is_process_wow64( process ))
+    {
+        INITIAL_TEB teb;
+        CONTEXT ctx;
+        CLIENT_ID id;
+        SIZE_T size = 0;
+
+        if (flags & ~THREAD_CREATE_FLAGS_CREATE_SUSPENDED)
+            FIXME( "create flags %#lx not carried to the 32-bit thread\n", flags & ~THREAD_CREATE_FLAGS_CREATE_SUSPENDED );
+        status = create_stack32( process, zero_bits, stack_commit, stack_reserve, &teb );
+        if (NT_SUCCESS(status))
+        {
+            memset( &ctx, 0, sizeof(ctx) );
+            ctx.ContextFlags = CONTEXT_FULL;
+            /* the 32-bit ntdll is at the same base in every WoW64 process, so this entry is valid in the target too */
+            ctx.Rip = pLdrSystemDllInitBlock->pRtlUserThreadStart;
+            ctx.Rax = PtrToUlong( start );
+            ctx.Rbx = PtrToUlong( param );
+            ctx.Rsp = PtrToUlong( teb.StackBase ) - 3 * sizeof(ULONG);
+            ctx.EFlags = 0x200;
+            ctx.SegCs = 0x23;
+            ctx.SegDs = 0x2b;
+            ctx.SegEs = 0x2b;
+            ctx.SegFs = 0x53;
+            ctx.SegGs = 0x2b;
+            ctx.SegSs = 0x2b;
+            status = NtCreateThread( &handle, access, objattr_32to64( &attr, attr32 ), process, &id, &ctx, &teb,
+                                     (flags & THREAD_CREATE_FLAGS_CREATE_SUSPENDED) != 0 );
+            if (NT_SUCCESS(status))
+                put_thread_attributes( attr_list32, process, handle, &id );
+            else
+                NtFreeVirtualMemory( process, &teb.DeallocationStack, &size, MEM_RELEASE );
+        }
+    }
+    else status = STATUS_ACCESS_DENIED;
+#else
     if (is_process_wow64( process ))
     {
         status = NtCreateThreadEx( &handle, access, objattr_32to64( &attr, attr32 ), process, start, param, flags, get_zero_bits( zero_bits ), stack_commit, stack_reserve, ps_attributes_32to64( &attr_list, attr_list32 ));
         put_ps_attributes( attr_list32, attr_list );
     }
     else status = STATUS_ACCESS_DENIED;
+#endif
 
     put_handle( handle_ptr, handle );
     return status;
