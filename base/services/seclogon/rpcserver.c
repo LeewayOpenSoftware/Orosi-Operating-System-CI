@@ -111,7 +111,7 @@ SeclTakeCallerToken(
         hCallerProcess = OpenProcess(PROCESS_DUP_HANDLE, FALSE, pRequest->dwProcessId);
         bTaken = hCallerProcess != NULL &&
                  DuplicateHandle(hCallerProcess,
-                                 (HANDLE)pRequest->hToken,
+                                 (HANDLE)(ULONG_PTR)pRequest->hToken,
                                  GetCurrentProcess(),
                                  &hCallerToken,
                                  0,
@@ -222,9 +222,9 @@ SeclCreateTokenProcess(
     if (pRequest->dwStartupFlags & STARTF_USESTDHANDLES)
     {
         StartupInfo.StartupInfo.dwFlags |= STARTF_USESTDHANDLES;
-        StartupInfo.StartupInfo.hStdInput = (HANDLE)pRequest->hStdInput;
-        StartupInfo.StartupInfo.hStdOutput = (HANDLE)pRequest->hStdOutput;
-        StartupInfo.StartupInfo.hStdError = (HANDLE)pRequest->hStdError;
+        StartupInfo.StartupInfo.hStdInput = (HANDLE)(ULONG_PTR)pRequest->hStdInput;
+        StartupInfo.StartupInfo.hStdOutput = (HANDLE)(ULONG_PTR)pRequest->hStdOutput;
+        StartupInfo.StartupInfo.hStdError = (HANDLE)(ULONG_PTR)pRequest->hStdError;
         ahInherit[0] = StartupInfo.StartupInfo.hStdInput;
         ahInherit[1] = StartupInfo.StartupInfo.hStdOutput;
         ahInherit[2] = StartupInfo.StartupInfo.hStdError;
@@ -556,10 +556,12 @@ SeclCreateProcessWithLogonW(
     /* Return process info to the caller */
     if (pResponse != NULL)
     {
+        HANDLE hOutProcess = NULL, hOutThread = NULL;
+
         DuplicateHandle(GetCurrentProcess(),
                         ProcessInfo.hProcess,
                         hTargetProcessHandle,
-                        (PHANDLE)&pResponse->hProcess,
+                        &hOutProcess,
                         0,
                         FALSE,
                         DUPLICATE_SAME_ACCESS);
@@ -567,10 +569,13 @@ SeclCreateProcessWithLogonW(
         DuplicateHandle(GetCurrentProcess(),
                         ProcessInfo.hThread,
                         hTargetProcessHandle,
-                        (PHANDLE)&pResponse->hThread,
+                        &hOutThread,
                         0,
                         FALSE,
                         DUPLICATE_SAME_ACCESS);
+
+        pResponse->hProcess = (ULONG64)(ULONG_PTR)hOutProcess;
+        pResponse->hThread = (ULONG64)(ULONG_PTR)hOutThread;
 
         pResponse->dwProcessId = ProcessInfo.dwProcessId;
         pResponse->dwThreadId = ProcessInfo.dwThreadId;

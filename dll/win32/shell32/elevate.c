@@ -13,6 +13,12 @@
 #include <rpc.h>
 #include "appinfo_c.h"
 
+/* A 32-bit caller talks to the 64-bit service: the handle fields must not change size with the caller.
+ * Handles widen with sign extension (the HandleToLong convention), so pseudo values keep their meaning. */
+C_ASSERT(sizeof(((APPINFO_LAUNCH_REQUEST *)0)->hwndOwner) == 8);
+C_ASSERT(sizeof(((APPINFO_LAUNCH_RESPONSE *)0)->hProcess) == 8);
+C_ASSERT(sizeof(((APPINFO_CLASS_REQUEST *)0)->hwndOwner) == 8);
+
 void __RPC_FAR * __RPC_USER midl_user_allocate(SIZE_T len)
 {
     return HeapAlloc(GetProcessHeap(), 0, len);
@@ -137,7 +143,7 @@ SHELL_ElevateProcess(
     Request.dwCreationFlags = CreationFlags;
     Request.dwShowCmd = (pStartupInfo != NULL && (pStartupInfo->dwFlags & STARTF_USESHOWWINDOW))
                         ? pStartupInfo->wShowWindow : SW_SHOWNORMAL;
-    Request.hwndOwner = (DWORD_PTR)hwnd;
+    Request.hwndOwner = (ULONG64)(LONG64)(LONG_PTR)hwnd;
 
     if (RpcStringBindingComposeW(NULL, (RPC_WSTR)L"ncalrpc", NULL, (RPC_WSTR)L"appinfo",
                                  NULL, &StringBinding) != RPC_S_OK)
@@ -179,16 +185,16 @@ SHELL_ElevateProcess(
         (GetAppInfoProcessId(FALSE, &dwAfterPid) != ERROR_SUCCESS || dwAfterPid != dwServerPid))
     {
         if (Response.hProcess)
-            CloseHandle((HANDLE)Response.hProcess);
+            CloseHandle((HANDLE)(ULONG_PTR)Response.hProcess);
         if (Response.hThread)
-            CloseHandle((HANDLE)Response.hThread);
+            CloseHandle((HANDLE)(ULONG_PTR)Response.hThread);
         dwError = ERROR_ACCESS_DENIED;
     }
 
     if (dwError == ERROR_SUCCESS)
     {
-        pProcessInfo->hProcess = (HANDLE)Response.hProcess;
-        pProcessInfo->hThread = (HANDLE)Response.hThread;
+        pProcessInfo->hProcess = (HANDLE)(ULONG_PTR)Response.hProcess;
+        pProcessInfo->hThread = (HANDLE)(ULONG_PTR)Response.hThread;
         pProcessInfo->dwProcessId = Response.dwProcessId;
         pProcessInfo->dwThreadId = Response.dwThreadId;
     }

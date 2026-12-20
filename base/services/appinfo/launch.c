@@ -1640,7 +1640,7 @@ RAiLaunchAdminProcess(
     APPINFO_ADMIN_PROMPT Policy = AppInfoPromptConsent;
     DWORD SessionId = 0, CallerPid = 0, Length, dwError, Type = 0, UserPolicy;
     DWORD_PTR hwndOwner = 0;
-    HANDLE ProcessToken = NULL, VerifiedToken = NULL, UiAccessToken = NULL;
+    HANDLE ProcessToken = NULL, VerifiedToken = NULL, UiAccessToken = NULL, hCallerHandle = NULL;
     BOOL ForceSecureDesktop = FALSE;
     handle_t hSecureDesktop = NULL;
     PSID CallerSid = NULL;
@@ -1819,7 +1819,7 @@ RAiLaunchAdminProcess(
         /* The caller's window can own the prompt only on the caller's desktop; on the
          * secure desktop the prompt owns itself */
         if (ConsentDesktop == Desktop)
-            hwndOwner = AllowedOwner(pRequest->hwndOwner, CallerPid);
+            hwndOwner = AllowedOwner((DWORD_PTR)pRequest->hwndOwner, CallerPid);
 
         if (Credentials)
         {
@@ -1979,8 +1979,12 @@ RAiLaunchAdminProcess(
     }
 
     /* The caller may wait for and query the process, nothing more */
-    if (!DuplicateHandle(GetCurrentProcess(), ProcessInfo.hProcess, hCallerProcess,
-                         (PHANDLE)&pResponse->hProcess, APPINFO_ELEVATED_PROCESS_ACCESS, FALSE, 0))
+    if (DuplicateHandle(GetCurrentProcess(), ProcessInfo.hProcess, hCallerProcess,
+                        &hCallerHandle, APPINFO_ELEVATED_PROCESS_ACCESS, FALSE, 0))
+    {
+        pResponse->hProcess = (ULONG64)(ULONG_PTR)hCallerHandle;
+    }
+    else
     {
         pResponse->hProcess = 0;
     }
@@ -2393,10 +2397,10 @@ RAiActivateElevatedClass(
             ConsentDesktop = SECL_SECURE_DESKTOP;
         }
         if (ConsentDesktop == Desktop &&
-            pRequest->hwndOwner != 0 && IsWindow((HWND)pRequest->hwndOwner) &&
-            GetWindowThreadProcessId((HWND)pRequest->hwndOwner, &OwnerPid) && OwnerPid == CallerPid)
+            pRequest->hwndOwner != 0 && IsWindow((HWND)(DWORD_PTR)pRequest->hwndOwner) &&
+            GetWindowThreadProcessId((HWND)(DWORD_PTR)pRequest->hwndOwner, &OwnerPid) && OwnerPid == CallerPid)
         {
-            hwndOwner = pRequest->hwndOwner;
+            hwndOwner = (DWORD_PTR)pRequest->hwndOwner;
         }
         if (Credentials)
         {

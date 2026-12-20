@@ -9,6 +9,8 @@
 
 /* A launch request carries no credentials, no token and no process id: the
  * service takes the caller from the call itself. */
+/* Handles and window handles travel as 64-bit values, so a 32-bit caller and the
+ * 64-bit service agree on the wire layout (DWORD_PTR changes size with the caller). */
 typedef struct _APPINFO_LAUNCH_REQUEST
 {
     [string] WCHAR *ApplicationName;
@@ -17,14 +19,14 @@ typedef struct _APPINFO_LAUNCH_REQUEST
     [string] WCHAR *Desktop;
     DWORD dwCreationFlags;
     DWORD dwShowCmd;
-    DWORD_PTR hwndOwner;
+    ULONG64 hwndOwner;
     DWORD dwDesktopInherited;
 } APPINFO_LAUNCH_REQUEST, *PAPPINFO_LAUNCH_REQUEST;
 
 typedef struct _APPINFO_LAUNCH_RESPONSE
 {
-    DWORD_PTR hProcess;
-    DWORD_PTR hThread;
+    ULONG64 hProcess;
+    ULONG64 hThread;
     DWORD dwProcessId;
     DWORD dwThreadId;
     DWORD dwError;
@@ -37,7 +39,7 @@ typedef struct _APPINFO_CLASS_REQUEST
     GUID Clsid;
     DWORD Level;                /* APPINFO_LEVEL_* */
     DWORD ClsCtx;               /* CLSCTX_LOCAL_SERVER and the bitness flags only */
-    DWORD_PTR hwndOwner;
+    ULONG64 hwndOwner;
     [string] WCHAR *Desktop;
 } APPINFO_CLASS_REQUEST, *PAPPINFO_CLASS_REQUEST;
 

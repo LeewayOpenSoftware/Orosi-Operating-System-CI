@@ -110,7 +110,7 @@ HRESULT ElevationMoniker_ActivateElevated(REFCLSID clsid, BOOL highest, DWORD cl
     request.Clsid = *clsid;
     request.Level = highest ? APPINFO_LEVEL_HIGHEST : APPINFO_LEVEL_ADMINISTRATOR;
     request.ClsCtx = clsctx;
-    request.hwndOwner = (DWORD_PTR)hwnd;
+    request.hwndOwner = (ULONG64)(LONG64)(LONG_PTR)hwnd;
     request.Desktop = NULL;
 
     if (RpcStringBindingComposeW(NULL, (RPC_WSTR)L"ncalrpc", NULL, (RPC_WSTR)L"appinfo", NULL, &string_binding) !=

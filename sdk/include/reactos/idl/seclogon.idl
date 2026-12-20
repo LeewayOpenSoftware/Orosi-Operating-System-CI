@@ -4,6 +4,8 @@
 
 #include <ms-dtyp.idl>
 
+/* Handles travel as 64-bit values, so a 32-bit caller and the 64-bit service agree
+ * on the wire layout (DWORD_PTR changes size with the caller). */
 typedef struct _SECL_REQUEST
 {
     [string] WCHAR *Username;
@@ -18,18 +20,18 @@ typedef struct _SECL_REQUEST
     DWORD dwCreationFlags;
     DWORD dwProcessId;
     [string] WCHAR *Desktop;
-    DWORD_PTR hToken;
+    ULONG64 hToken;
     DWORD dwStartupFlags;
-    DWORD_PTR hStdInput;
-    DWORD_PTR hStdOutput;
-    DWORD_PTR hStdError;
+    ULONG64 hStdInput;
+    ULONG64 hStdOutput;
+    ULONG64 hStdError;
     DWORD dwDesktopInherited;
 } SECL_REQUEST, *PSECL_REQUEST;
 
 typedef struct _SECL_RESPONSE
 {
-    DWORD_PTR hProcess;
-    DWORD_PTR hThread;
+    ULONG64 hProcess;
+    ULONG64 hThread;
     DWORD dwProcessId;
     DWORD dwThreadId;
     DWORD dwError;
