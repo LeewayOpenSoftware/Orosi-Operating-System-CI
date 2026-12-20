@@ -1846,7 +1846,6 @@ GetEventType(
 BOOL
 GetEventUserName(
     _In_ PEVENTLOGRECORD pelr,
-    _Inout_ PSID *pLastSid,
     _Out_writes_z_(cchUser) PWSTR pszUser,
     _In_ SIZE_T cchUser)
 {
@@ -1866,14 +1865,7 @@ GetEventUserName(
     pCurrentSid = (PSID)((LPBYTE)pelr + pelr->UserSidOffset);
 
     if (!IsValidSid(pCurrentSid))
-    {
-        *pLastSid = NULL;
         return FALSE;
-    }
-    else if (*pLastSid && EqualSid(*pLastSid, pCurrentSid))
-    {
-        return TRUE;
-    }
 
     /* User SID */
     if (pelr->UserSidLength > 0)
@@ -1913,8 +1905,6 @@ GetEventUserName(
             LocalFree(StringSid);
         }
     }
-
-    *pLastSid = Success ? pCurrentSid : NULL;
 
     return Success;
 }
@@ -2007,6 +1997,160 @@ FilterByString(IN PCWSTR FilterString, // This is a multi-string
     return TRUE;
 }
 
+typedef struct _ENUM_CACHE_ENTRY
+{
+    PBYTE Key;
+    DWORD cbKey;
+    BOOL Success;
+    WCHAR Text[MAX_PATH];
+} ENUM_CACHE_ENTRY, *PENUM_CACHE_ENTRY;
+
+typedef struct _ENUM_CACHE
+{
+    PENUM_CACHE_ENTRY Entries;
+    DWORD Count;
+    DWORD Capacity;
+} ENUM_CACHE, *PENUM_CACHE;
+
+#define ENUM_CACHE_MAX_ENTRIES 1024
+
+static PENUM_CACHE_ENTRY
+EnumCacheFind(
+    _In_ PENUM_CACHE Cache,
+    _In_reads_bytes_(cbKey) const VOID *Key,
+    _In_ DWORD cbKey)
+{
+    DWORD i;
+
+    for (i = 0; i < Cache->Count; i++)
+    {
+        if (Cache->Entries[i].cbKey == cbKey &&
+            RtlEqualMemory(Cache->Entries[i].Key, Key, cbKey))
+        {
+            return &Cache->Entries[i];
+        }
+    }
+    return NULL;
+}
+
+static VOID
+EnumCacheAdd(
+    _Inout_ PENUM_CACHE Cache,
+    _In_reads_bytes_(cbKey) const VOID *Key,
+    _In_ DWORD cbKey,
+    _In_ BOOL Success,
+    _In_z_ PCWSTR Text)
+{
+    PENUM_CACHE_ENTRY Entries, Entry;
+    DWORD Capacity;
+
+    if (Cache->Count >= ENUM_CACHE_MAX_ENTRIES)
+        return;
+
+    if (Cache->Count == Cache->Capacity)
+    {
+        Capacity = Cache->Capacity ? Cache->Capacity * 2 : 16;
+        if (Cache->Entries)
+            Entries = HeapReAlloc(GetProcessHeap(), 0, Cache->Entries, Capacity * sizeof(*Entries));
+        else
+            Entries = HeapAlloc(GetProcessHeap(), 0, Capacity * sizeof(*Entries));
+        if (!Entries)
+            return;
+        Cache->Entries = Entries;
+        Cache->Capacity = Capacity;
+    }
+
+    Entry = &Cache->Entries[Cache->Count];
+    Entry->Key = HeapAlloc(GetProcessHeap(), 0, cbKey);
+    if (!Entry->Key)
+        return;
+    CopyMemory(Entry->Key, Key, cbKey);
+    Entry->cbKey = cbKey;
+    Entry->Success = Success;
+    StringCchCopyW(Entry->Text, _countof(Entry->Text), Success ? Text : L"");
+    Cache->Count++;
+}
+
+static VOID
+EnumCacheFree(
+    _Inout_ PENUM_CACHE Cache)
+{
+    DWORD i;
+
+    for (i = 0; i < Cache->Count; i++)
+        HeapFree(GetProcessHeap(), 0, Cache->Entries[i].Key);
+    if (Cache->Entries)
+        HeapFree(GetProcessHeap(), 0, Cache->Entries);
+    ZeroMemory(Cache, sizeof(*Cache));
+}
+
+static BOOL
+GetEventUserNameCached(
+    _Inout_ PENUM_CACHE Cache,
+    _In_ PEVENTLOGRECORD pelr,
+    _Out_writes_z_(cchUser) PWSTR pszUser,
+    _In_ SIZE_T cchUser)
+{
+    PSID pSid = (PSID)((LPBYTE)pelr + pelr->UserSidOffset);
+    PENUM_CACHE_ENTRY Entry;
+    DWORD cbSid;
+    BOOL Success;
+
+    if (pelr->UserSidLength == 0 || !IsValidSid(pSid))
+        return GetEventUserName(pelr, pszUser, cchUser);
+
+    cbSid = GetLengthSid(pSid);
+    if (cbSid > pelr->UserSidLength)
+        return GetEventUserName(pelr, pszUser, cchUser);
+
+    Entry = EnumCacheFind(Cache, pSid, cbSid);
+    if (Entry)
+    {
+        if (Entry->Success)
+            StringCchCopyW(pszUser, cchUser, Entry->Text);
+        return Entry->Success;
+    }
+
+    Success = GetEventUserName(pelr, pszUser, cchUser);
+    EnumCacheAdd(Cache, pSid, cbSid, Success, pszUser);
+    return Success;
+}
+
+static BOOL
+GetEventCategoryCached(
+    _Inout_ PENUM_CACHE Cache,
+    _In_ PCWSTR KeyName,
+    _In_ PCWSTR SourceName,
+    _In_ PEVENTLOGRECORD pevlr,
+    _Out_writes_z_(cchName) PWSTR CategoryName,
+    _In_ SIZE_T cchName)
+{
+    WCHAR Key[MAX_PATH + 1];
+    PENUM_CACHE_ENTRY Entry;
+    SIZE_T cchSource = wcslen(SourceName);
+    DWORD cbKey;
+    BOOL Success;
+
+    if (cchSource >= MAX_PATH)
+        return GetEventCategory(KeyName, SourceName, pevlr, CategoryName, cchName);
+
+    Key[0] = (WCHAR)pevlr->EventCategory;
+    CopyMemory(&Key[1], SourceName, cchSource * sizeof(WCHAR));
+    cbKey = (DWORD)((cchSource + 1) * sizeof(WCHAR));
+
+    Entry = EnumCacheFind(Cache, Key, cbKey);
+    if (Entry)
+    {
+        if (Entry->Success)
+            StringCchCopyW(CategoryName, cchName, Entry->Text);
+        return Entry->Success;
+    }
+
+    Success = GetEventCategory(KeyName, SourceName, pevlr, CategoryName, cchName);
+    EnumCacheAdd(Cache, Key, cbKey, Success, CategoryName);
+    return Success;
+}
+
 /*
  * The events enumerator thread.
  */
@@ -2029,7 +2173,8 @@ EnumEventsThread(IN LPVOID lpParameter)
     LPWSTR lpszComputerName;
     BOOL bResult = TRUE; /* Read succeeded */
     HANDLE hProcessHeap = GetProcessHeap();
-    PSID pLastSid = NULL;
+    ENUM_CACHE UserCache = {0};
+    ENUM_CACHE CategoryCache = {0};
 
     UINT uStep = 0, uStepAt = 0, uPos = 0;
 
@@ -2242,7 +2387,7 @@ EnumEventsThread(IN LPVOID lpParameter)
             GetTimeFormatW(LOCALE_USER_DEFAULT, 0, &time, NULL, szLocalTime, ARRAYSIZE(szLocalTime));
 
             /* Get the username that generated the event, and filter it */
-            lpszUsername = GetEventUserName(pEvlrTmp, &pLastSid,
+            lpszUsername = GetEventUserNameCached(&UserCache, pEvlrTmp,
                                             szUsername, _countof(szUsername))
                             ? szUsername : szNoUsername;
 
@@ -2252,7 +2397,7 @@ EnumEventsThread(IN LPVOID lpParameter)
             // TODO: Filter by event ID and category
             GetEventType(pEvlrTmp->EventType, szEventTypeText, _countof(szEventTypeText));
 
-            lpszCategoryName = GetEventCategory(EventLog->LogName, lpszSourceName, pEvlrTmp,
+            lpszCategoryName = GetEventCategoryCached(&CategoryCache, EventLog->LogName, lpszSourceName, pEvlrTmp,
                                                 szCategory, _countof(szCategory))
                                 ? szCategory : szNoCategory;
 
@@ -2321,6 +2466,9 @@ Quit:
     /* All events loaded */
 
 Cleanup:
+    EnumCacheFree(&UserCache);
+    EnumCacheFree(&CategoryCache);
+
     ShowWindow(hwndStatusProgress, SW_HIDE);
     SendMessageW(hwndListView, LVM_PROGRESS, 0, FALSE);
 
