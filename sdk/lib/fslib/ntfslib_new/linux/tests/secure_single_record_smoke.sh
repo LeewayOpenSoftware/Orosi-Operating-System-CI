@@ -1,9 +1,8 @@
 #!/bin/sh
 # $Secure keeps $SDS in its base record while the descriptor stream grows run
 # by run, and already has it there as formatted: no $ATTRIBUTE_LIST on MFT
-# record 9. Windows 11 26100.10251 fails the mount of a volume whose $SDS sits in
-# an extension record (error 0xc0000102, Ntfs event 55 on file reference
-# 0x9000000000009) until it has rewritten record 9 itself.
+# record 9. That is how Windows formats the file, and what Windows 11
+# 26100.10251 turns record 9 into when it repairs a volume.
 set -eu
 
 driver=$1
@@ -65,7 +64,7 @@ if any(kind == 0x20 for kind, _ in types):
 if (0x80, "$SDS") not in types:
     raise SystemExit("$SDS is not in the base record of $Secure: %r" % types)
 if sds_runs < int(sys.argv[2]):
-    raise SystemExit("the test did not fragment $SDS (%d runs, %d bytes)" %
+    raise SystemExit("$SDS has fewer runs than expected (%d runs, %d bytes)" %
                      (sds_runs, sds_size))
 print("$Secure: one record, $SDS %d bytes in %d runs" % (sds_size, sds_runs))
 PYEOF
