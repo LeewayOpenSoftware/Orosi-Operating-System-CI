@@ -1451,6 +1451,18 @@ VolumeCheck::CheckAttributeLists()
             }
         }
 
+        /* So is $Secure with $SDS in an extension record (Windows 11 26100.10251) */
+        if (Number == _Secure && NT_SUCCESS(File->FoldSecureStreamIntoBase(FALSE, &Unneeded)) && Unneeded)
+        {
+            Event(NtfsCheckAttributeListUnneeded, Number, 0);
+            if (RepairRecords && NT_SUCCESS(File->FoldSecureStreamIntoBase()))
+            {
+                Out->Errors--;
+                Out->RepairedAttributeLists++;
+                Event(NtfsCheckAttributeListRemoved, Number, 0);
+            }
+        }
+
         /* A list that only names the base record is one Windows rejects */
         if (NT_SUCCESS(File->DropUnneededAttributeList(FALSE, &Unneeded)) && Unneeded)
         {

@@ -1294,6 +1294,11 @@ public:
         _Out_ PBOOLEAN Unneeded);
 
     NTSTATUS
+    FoldSecureStreamIntoBase(
+        _In_ BOOLEAN Commit = TRUE,
+        _Out_opt_ PBOOLEAN Foldable = NULL);
+
+    NTSTATUS
     CollapseUnneededAttributeList();
 
     /* Checked builds: the shape invariants of this file after a mutation
@@ -1638,6 +1643,9 @@ private:
 
     NTSTATUS
     CreateInitialAttributeList(_In_opt_ PAttribute GrowingData = NULL);
+
+    BOOLEAN
+    MappingGrowthWantsListUpFront() const;
 
     NTSTATUS
     EnsureAttributeListForMappingGrowth(
