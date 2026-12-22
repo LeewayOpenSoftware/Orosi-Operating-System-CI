@@ -1293,6 +1293,9 @@ public:
         _In_ BOOLEAN Commit,
         _Out_ PBOOLEAN Unneeded);
 
+    BOOLEAN
+    HoldsSecureStreamInBase();
+
     NTSTATUS
     FoldSecureStreamIntoBase(
         _In_ BOOLEAN Commit = TRUE,

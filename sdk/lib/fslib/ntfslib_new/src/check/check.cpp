@@ -278,6 +278,9 @@ private:
     void CommitMftBitmap(_In_ BOOLEAN IndexesRepaired);
     void PlanRecordFrees();
     void RepairRecordsPass();
+    void SettleSecureLayout();
+    BOOLEAN IsSdsOnlyRecord(_In_ const UCHAR* Record);
+    BOOLEAN SecureSdsInBase = FALSE;
     void RelinkOrphans();
     void RememberLost(_In_ ULONGLONG Number, _In_ const FileNameEx* Name);
     void RememberNameKey(_In_ ULONGLONG Owner, _In_ ULONG Hash);
@@ -674,11 +677,11 @@ VolumeCheck::CheckRecord(_In_ ULONGLONG Number, _Inout_ PUCHAR Record)
     }
 
     /*
-     * An extension record of a file that carries no attribute list is an
-     * orphan: a move back into the base record was cut before the record was
-     * freed. Its clusters are the base record's, so it claims none.
+     * A $Secure fold cut after its base-record write leaves the old extension
+     * record in use, with a second copy of the $SDS mapping. The base record
+     * owns the stream, so the leftover claims nothing and is freed.
      */
-    if (Owner < Number && TestBit(InUseMap, Owner) && !TestBit(AttrListMap, Owner))
+    if (Owner == _Secure && Number != _Secure && SecureSdsInBase && IsSdsOnlyRecord(Record))
     {
         Event(NtfsCheckRecordCorrupt, Number, 0);
         RememberCorrupt(Number, RecordFaults - Faults, TRUE);
@@ -788,6 +791,55 @@ VolumeCheck::IsLiveBeyondMft(_In_ ULONGLONG Number)
 {
     return LiveBeyondMap && Number >= RecordCount && Number < BitmapBits &&
            TestBit(LiveBeyondMap, Number - RecordCount);
+}
+
+/*
+ * $Secure with $SDS in an extension record is what Windows 11 26100.10251
+ * refuses. It is reported, and repaired before any map is built, so the
+ * record walk and both bitmaps describe the folded layout.
+ */
+void
+VolumeCheck::SettleSecureLayout()
+{
+    PFileRecord File;
+    BOOLEAN Foldable;
+
+    if (!NT_SUCCESS(V->MFT->GetFileRecord(_Secure, &File)))
+        return;
+    if (NT_SUCCESS(File->FoldSecureStreamIntoBase(FALSE, &Foldable)) && Foldable)
+    {
+        Event(NtfsCheckAttributeListUnneeded, _Secure, 0);
+        if (RepairRecords && NT_SUCCESS(File->FoldSecureStreamIntoBase()))
+        {
+            Out->Errors--;
+            Out->RepairedAttributeLists++;
+            Event(NtfsCheckAttributeListRemoved, _Secure, 0);
+            V->FlushVolume();
+        }
+    }
+    SecureSdsInBase = File->HoldsSecureStreamInBase();
+    delete File;
+}
+
+BOOLEAN
+VolumeCheck::IsSdsOnlyRecord(_In_ const UCHAR* Record)
+{
+    static const WCHAR SdsName[] = L"$SDS";
+    const FileRecordHeader* Header = reinterpret_cast<const FileRecordHeader*>(Record);
+    const Attribute* Attr = reinterpret_cast<const Attribute*>(Record + Header->AttributeOffset);
+    const Attribute* Next;
+
+    if (Header->AttributeOffset + FIELD_OFFSET(Attribute, NonResident.CompressedDataSize) + 8 > Header->ActualSize ||
+        Attr->AttributeType != TypeData || !Attr->IsNonResident || Attr->NameLength != 4 ||
+        Attr->Length > Header->ActualSize - Header->AttributeOffset - 8 ||
+        (ULONG)Attr->NameOffset + sizeof(SdsName) - sizeof(WCHAR) > Attr->Length ||
+        RtlCompareMemory(reinterpret_cast<const UCHAR*>(Attr) + Attr->NameOffset, SdsName, 4 * sizeof(WCHAR)) !=
+            4 * sizeof(WCHAR))
+    {
+        return FALSE;
+    }
+    Next = reinterpret_cast<const Attribute*>(reinterpret_cast<const UCHAR*>(Attr) + Attr->Length);
+    return Next->AttributeType == TypeAttributeEndMarker;
 }
 
 void
@@ -1460,18 +1512,6 @@ VolumeCheck::CheckAttributeLists()
                 Event(NtfsCheckAttributeListFixed, Number, Dropped);
                 if (DroppedData && !(File->Header->Flags & FR_IS_DIRECTORY))
                     Event(NtfsCheckDataAttributeInserted, Number, 0);
-            }
-        }
-
-        /* So is $Secure with $SDS in an extension record (Windows 11 26100.10251) */
-        if (Number == _Secure && NT_SUCCESS(File->FoldSecureStreamIntoBase(FALSE, &Unneeded)) && Unneeded)
-        {
-            Event(NtfsCheckAttributeListUnneeded, Number, 0);
-            if (RepairRecords && NT_SUCCESS(File->FoldSecureStreamIntoBase()))
-            {
-                Out->Errors--;
-                Out->RepairedAttributeLists++;
-                Event(NtfsCheckAttributeListRemoved, Number, 0);
             }
         }
 
@@ -2980,11 +3020,13 @@ VolumeCheck::Run(_In_ BOOLEAN Repair)
     RtlZeroMemory(Sequence, (ULONG)RecordCount * sizeof(USHORT));
     RtlZeroMemory(Names, (ULONG)RecordCount * sizeof(NameTally));
 
+    RepairRecords = Repair && !V->IsReadOnly;
+    SettleSecureLayout();
+
     Status = LoadMftBitmap();
     if (!NT_SUCCESS(Status))
         return Status;
 
-    RepairRecords = Repair && !V->IsReadOnly;
     if (RepairRecords)
     {
         CrossMap = AllocateMap(ClusterCount);

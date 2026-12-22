@@ -1727,6 +1727,17 @@ Done:
     return Status;
 }
 
+/* $Secure as Windows expects it: no list, $SDS in the base record. */
+BOOLEAN
+FileRecord::HoldsSecureStreamInBase()
+{
+    static const WCHAR SdsName[] = L"$SDS";
+
+    return RecordNumber == _Secure && Data && Header &&
+           !FindAttributeInRecord(TypeAttributeList, NULL, NULL) &&
+           FindAttributeInRecord(TypeData, const_cast<PWSTR>(SdsName), NULL) != NULL;
+}
+
 NTSTATUS
 FileRecord::RemoveAttributeList()
 {
