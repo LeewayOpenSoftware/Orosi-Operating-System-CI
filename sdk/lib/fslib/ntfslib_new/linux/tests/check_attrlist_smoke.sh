@@ -123,6 +123,46 @@ if action == 'probe':
     print('ready' if lists and spilled else 'no')
 elif action == 'record':
     print('%x' % grow)
+elif action == 'offsets':
+    # Windows writes name offset 0x1A in every list entry, named or not, and
+    # 26100.10251 rejects a list whose unnamed entries carry 0.
+    pos, a = lists[0]
+    if a[8]:
+        body = b''.join(bytes(data[lcn * cluster:(lcn + length) * cluster])
+                        for lcn, length in runs(a) if lcn is not None)
+        body = body[:struct.unpack_from('<Q', a, 0x30)[0]]
+    else:
+        start = struct.unpack_from('<H', a, 0x14)[0]
+        body = bytes(a[start:start + struct.unpack_from('<I', a, 0x10)[0]])
+    at = 0
+    while at + 26 <= len(body):
+        kind, length = struct.unpack_from('<IH', body, at)
+        if length == 0:
+            break
+        if body[at + 7] != 0x1A:
+            sys.exit('list entry type %#x has name offset %#x' % (kind, body[at + 7]))
+        at += length
+elif action == 'unoffset':
+    # A list as written before the rule: unnamed entries with name offset 0.
+    pos, a = lists[0]
+    if a[8]:
+        lcn = next(l for l, c in runs(a) if l is not None)
+        where, end, target = lcn * cluster, struct.unpack_from('<Q', a, 0x30)[0], data
+    else:
+        where = pos + struct.unpack_from('<H', a, 0x14)[0]
+        end, target = struct.unpack_from('<I', a, 0x10)[0], base
+    at = 0
+    while at + 26 <= end:
+        length = struct.unpack_from('<H', target, where + at + 4)[0]
+        if length == 0:
+            break
+        if target[where + at + 6] == 0:
+            target[where + at + 7] = 0
+        at += length
+    if target is base:
+        put(grow, base)
+    f.seek(0)
+    f.write(data)
 elif action == 'damage':
     pos, a = lists[0]
     if a[8]:
@@ -177,6 +217,26 @@ done
 check
 test "$rc" -eq 0
 grow=$(python3 -I "$tool" "$image" record)
+python3 -I "$tool" "$image" offsets
+
+# A list written before the name-offset rule is reported, repaired, and the
+# next check has nothing to say.
+python3 -I "$tool" "$image" unoffset
+check
+if ! grep -q "^event 21 $grow " "$workdir/check.txt"; then
+    cat "$workdir/check.txt" >&2
+    echo "name offset 0 in the list of record $grow was not reported" >&2
+    exit 1
+fi
+check --fix
+grep -q "^event 22 $grow " "$workdir/check.txt"
+check
+if test "$rc" -ne 0 || grep -q "^event " "$workdir/check.txt"; then
+    cat "$workdir/check.txt" >&2
+    echo "check after the name-offset repair: exit $rc" >&2
+    exit 1
+fi
+python3 -I "$tool" "$image" offsets
 
 python3 -I "$tool" "$image" damage
 check --fix

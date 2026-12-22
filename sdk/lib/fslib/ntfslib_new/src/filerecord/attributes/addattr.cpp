@@ -1251,7 +1251,7 @@ FileRecord::InsertAttributeListEntry(
         NewEntry->NameLength =
             (UCHAR)NameLength;
         NewEntry->NameOffset =
-            NameLength != 0 ? 0x1a : 0;
+            0x1a;
         NewEntry->FirstVCN =
             TargetFirstVcn;
         OwnerFileReference =
@@ -1382,6 +1382,70 @@ Done:
     delete[] BaseRecordBackup;
     delete[] NewList;
     delete[] OldList;
+    return Status;
+}
+
+/*
+ * Windows writes name offset 0x1A in every attribute list entry, named or
+ * not, and 26100.10251 treats a list as corrupt when an unnamed entry carries
+ * 0. Returns the entries that differ; with Commit they are set.
+ */
+ULONG
+FileRecord::FixAttributeListNameOffsets(
+    _Inout_updates_bytes_(Length) PUCHAR List,
+    _In_ ULONG Length,
+    _In_ BOOLEAN Commit)
+{
+    const ULONG NameStart = 0x1a;
+    ULONG Offset = 0;
+    ULONG Count = 0;
+
+    while (List && Length - Offset >= NameStart && Offset < Length)
+    {
+        PAttributeListEx Entry = reinterpret_cast<PAttributeListEx>(List + Offset);
+
+        if (Entry->RecordLength < NameStart || Entry->RecordLength > Length - Offset)
+            break;
+        if (Entry->NameLength == 0 && Entry->NameOffset != NameStart)
+        {
+            Count++;
+            if (Commit)
+                Entry->NameOffset = (UCHAR)NameStart;
+        }
+        Offset += Entry->RecordLength;
+    }
+    return Count;
+}
+
+/* Lists written before that rule was known are rewritten in place. */
+NTSTATUS
+FileRecord::NormalizeAttributeList(
+    _In_ BOOLEAN Commit,
+    _Out_ PULONG Entries)
+{
+    PUCHAR Copy;
+    ULONG Length;
+    NTSTATUS Status;
+
+    *Entries = 0;
+    if (!FindAttributeInRecord(TypeAttributeList, NULL, NULL))
+        return STATUS_SUCCESS;
+    Status = LoadAttributeList();
+    if (!NT_SUCCESS(Status))
+        return Status;
+    *Entries = FixAttributeListNameOffsets(AttributeListData, AttributeListLength, FALSE);
+    if (!Commit || *Entries == 0)
+        return STATUS_SUCCESS;
+
+    Length = AttributeListLength;
+    Copy = new(PagedPool, TAG_FILE_RECORD) UCHAR[Length];
+    if (!Copy)
+        return STATUS_INSUFFICIENT_RESOURCES;
+    RtlCopyMemory(Copy, AttributeListData, Length);
+    Status = ReplaceAttributeList(Copy, Length);
+    delete[] Copy;
+    if (NT_SUCCESS(Status))
+        Status = DiskVolume->MFT->WriteFileRecordToMFT(this);
     return Status;
 }
 
@@ -2649,9 +2713,7 @@ FileRecord::CreateInitialAttributeList(_In_opt_ PAttribute GrowingData)
         Target->NameLength =
             (UCHAR)Source->NameLength;
         Target->NameOffset =
-            Source->NameLength != 0
-            ? 0x1a
-            : 0;
+            0x1a;
         Target->FirstVCN =
             Source->FirstVcn;
         Target->BaseFileRef =
@@ -3979,7 +4041,7 @@ FileRecord::ReplaceNonResidentMappingPairs(
                 NewEntry->NameLength =
                     (UCHAR)NameLength;
                 NewEntry->NameOffset =
-                    NameLength ? 0x1a : 0;
+                    0x1a;
                 NewEntry->FirstVCN =
                     Current->FirstVcn;
                 NewEntry->BaseFileRef =
@@ -5355,6 +5417,13 @@ FileRecord::ReplaceResidentData(_In_ PAttribute TargetAttribute,
                 TargetAttribute->Resident.DataOffset,
             Buffer,
             Length);
+        if (TargetAttribute->AttributeType == TypeAttributeList)
+        {
+            (void)FixAttributeListNameOffsets(
+                reinterpret_cast<PUCHAR>(TargetAttribute) + TargetAttribute->Resident.DataOffset,
+                Length,
+                TRUE);
+        }
     }
 
     return STATUS_SUCCESS;

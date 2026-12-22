@@ -2859,6 +2859,9 @@ FileRecord::WriteFileData(_In_     AttributeType AttrType,
     if (*Length == 0)
         return STATUS_SUCCESS;
     RequestedLength = *Length;
+    /* Every writer of a list comes through here or ReplaceResidentData. */
+    if (AttrType == TypeAttributeList && Offset->QuadPart == 0)
+        (void)FixAttributeListNameOffsets(Buffer, *Length, TRUE);
 
     if (AttrType == TypeData &&
         (!StreamName || StreamName[0] == 0))

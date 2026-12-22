@@ -1272,6 +1272,17 @@ public:
         _In_reads_bytes_(BufferLength) const UCHAR* Buffer,
         _In_ ULONG BufferLength);
 
+    static ULONG
+    FixAttributeListNameOffsets(
+        _Inout_updates_bytes_(Length) PUCHAR List,
+        _In_ ULONG Length,
+        _In_ BOOLEAN Commit);
+
+    NTSTATUS
+    NormalizeAttributeList(
+        _In_ BOOLEAN Commit,
+        _Out_ PULONG Entries);
+
     NTSTATUS
     FilterAttributeList(
         _In_ BOOLEAN (*Keep)(_In_ void* Context, _In_ const AttributeListEx* Entry),

@@ -1515,6 +1515,18 @@ VolumeCheck::CheckAttributeLists()
             }
         }
 
+        /* So is one whose unnamed entries carry name offset 0 (Windows 11 26100.10251) */
+        if (NT_SUCCESS(File->NormalizeAttributeList(FALSE, &Dropped)) && Dropped)
+        {
+            Event(NtfsCheckAttributeListBad, Number, Dropped);
+            if (RepairRecords && NT_SUCCESS(File->NormalizeAttributeList(TRUE, &Dropped)))
+            {
+                Out->Errors--;
+                Out->RepairedAttributeLists++;
+                Event(NtfsCheckAttributeListFixed, Number, Dropped);
+            }
+        }
+
         /* A list that only names the base record is one Windows rejects */
         if (NT_SUCCESS(File->DropUnneededAttributeList(FALSE, &Unneeded)) && Unneeded)
         {
