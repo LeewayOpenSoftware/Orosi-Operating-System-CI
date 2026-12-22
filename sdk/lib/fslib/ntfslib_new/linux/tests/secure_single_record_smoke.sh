@@ -1,8 +1,9 @@
 #!/bin/sh
 # $Secure keeps $SDS in its base record while the descriptor stream grows run
-# by run: no $ATTRIBUTE_LIST on MFT record 9. Windows 11 26100.10251 refuses to
-# mount a volume whose $SDS sits in an extension record (Ntfs event 55, file
-# reference 0x9000000000009).
+# by run, and already has it there as formatted: no $ATTRIBUTE_LIST on MFT
+# record 9. Windows 11 26100.10251 fails the mount of a volume whose $SDS sits in
+# an extension record (error 0xc0000102, Ntfs event 55 on file reference
+# 0x9000000000009) until it has rewritten record 9 itself.
 set -eu
 
 driver=$1
@@ -14,53 +15,11 @@ workdir=$(mktemp -d "${TMPDIR:-/tmp}/ntfslib-secure1.XXXXXX")
 trap 'rm -rf "$workdir"' EXIT HUP INT TERM
 image="$workdir/secure.ntfs"
 
-truncate -s 64M "$image"
-"$driver" --format "$image" 131072 0 8 SECURE1 >/dev/null
-"$driver" --create-file "$image" /acl.txt >/dev/null
-"$driver" --create-file "$image" /filler.bin >/dev/null
-head -c 4096 /dev/zero > "$workdir/block.bin"
-
-build_descriptor()
+# Record 9 must hold $SDS itself and carry no $ATTRIBUTE_LIST; $2 is the least
+# number of $SDS runs the caller expects.
+check_secure_record()
 {
-    python3 - "$1" "$2" <<'PYEOF'
-import struct
-import sys
-
-def sid(*subs):
-    return (struct.pack("<BB6B", 1, len(subs), 0, 0, 0, 0, 0, 5) +
-            b"".join(struct.pack("<I", value) for value in subs))
-
-owner = sid(32, 544)
-group = sid(32, 545)
-# A distinct account SID per call: every descriptor is new to $Secure.
-user = sid(21, 1, 2, 3, 1000 + int(sys.argv[2]))
-ace = struct.pack("<BBHI", 0, 0, 8 + len(user), 0x001200A9) + user
-acl = struct.pack("<BBHHH", 2, 0, 8 + len(ace), 1, 0) + ace
-dacl_off = 20
-owner_off = dacl_off + len(acl)
-group_off = owner_off + len(owner)
-sd = (struct.pack("<BBHIIII", 1, 0, 0x8004,
-                  owner_off, group_off, 0, dacl_off) +
-      acl + owner + group)
-sd += bytes((-len(sd)) % 4)
-open(sys.argv[1], "wb").write(sd)
-PYEOF
-}
-
-# Every new descriptor appends to $SDS; the filler takes the clusters behind
-# it, so each $SDS extension is a new run and its mapping pairs keep growing.
-index=0
-while test "$index" -lt 160; do
-    build_descriptor "$workdir/sd.bin" "$index"
-    "$driver" --set-security "$image" /acl.txt "$workdir/sd.bin"
-    "$driver" --write "$image" /filler.bin $((index * 4096)) \
-        "$workdir/block.bin" >/dev/null
-    index=$((index + 1))
-done
-
-"$driver" --security "$image" /acl.txt | cmp - "$workdir/sd.bin"
-
-python3 - "$image" <<'PYEOF'
+python3 - "$1" "$2" <<'PYEOF'
 import struct
 import sys
 
@@ -105,11 +64,62 @@ if any(kind == 0x20 for kind, _ in types):
     raise SystemExit("$Secure carries an $ATTRIBUTE_LIST: %r" % types)
 if (0x80, "$SDS") not in types:
     raise SystemExit("$SDS is not in the base record of $Secure: %r" % types)
-if sds_runs < 3:
+if sds_runs < int(sys.argv[2]):
     raise SystemExit("the test did not fragment $SDS (%d runs, %d bytes)" %
                      (sds_runs, sds_size))
 print("$Secure: one record, $SDS %d bytes in %d runs" % (sds_size, sds_runs))
 PYEOF
+}
+
+truncate -s 64M "$image"
+"$driver" --format "$image" 131072 0 8 SECURE1 >/dev/null
+# As formatted, before anything is written.
+check_secure_record "$image" 1
+"$driver" --create-file "$image" /acl.txt >/dev/null
+"$driver" --create-file "$image" /filler.bin >/dev/null
+head -c 4096 /dev/zero > "$workdir/block.bin"
+
+build_descriptor()
+{
+    python3 - "$1" "$2" <<'PYEOF'
+import struct
+import sys
+
+def sid(*subs):
+    return (struct.pack("<BB6B", 1, len(subs), 0, 0, 0, 0, 0, 5) +
+            b"".join(struct.pack("<I", value) for value in subs))
+
+owner = sid(32, 544)
+group = sid(32, 545)
+# A distinct account SID per call: every descriptor is new to $Secure.
+user = sid(21, 1, 2, 3, 1000 + int(sys.argv[2]))
+ace = struct.pack("<BBHI", 0, 0, 8 + len(user), 0x001200A9) + user
+acl = struct.pack("<BBHHH", 2, 0, 8 + len(ace), 1, 0) + ace
+dacl_off = 20
+owner_off = dacl_off + len(acl)
+group_off = owner_off + len(owner)
+sd = (struct.pack("<BBHIIII", 1, 0, 0x8004,
+                  owner_off, group_off, 0, dacl_off) +
+      acl + owner + group)
+sd += bytes((-len(sd)) % 4)
+open(sys.argv[1], "wb").write(sd)
+PYEOF
+}
+
+# Every new descriptor appends to $SDS; the filler takes the clusters behind
+# it, so each $SDS extension is a new run and its mapping pairs keep growing.
+index=0
+while test "$index" -lt 160; do
+    build_descriptor "$workdir/sd.bin" "$index"
+    "$driver" --set-security "$image" /acl.txt "$workdir/sd.bin"
+    "$driver" --write "$image" /filler.bin $((index * 4096)) \
+        "$workdir/block.bin" >/dev/null
+    index=$((index + 1))
+done
+
+"$driver" --security "$image" /acl.txt | cmp - "$workdir/sd.bin"
+
+check_secure_record "$image" 3
 
 "$driver" --check "$image" >/dev/null
 "$ntfsfix" -n "$image" >/dev/null
