@@ -1641,6 +1641,162 @@ FileRecord::CollapseUnneededAttributeList()
     return Status;
 }
 
+/*
+ * $Secure only: Windows 11 26100.10251 rejects the volume while $SDS sits in
+ * an extension record. One base-record write swaps "list + extension" for the
+ * stream in the base record; the extension and list clusters go after it.
+ */
+NTSTATUS
+FileRecord::FoldSecureStreamIntoBase(
+    _In_ BOOLEAN Commit,
+    _Out_opt_ PBOOLEAN Foldable)
+{
+    static const WCHAR SdsName[] = L"$SDS";
+    PAttribute ListAttribute;
+    PAttribute Sds;
+    PAttribute Position;
+    FileRecord* Owner;
+    PDataRun ListRuns = NULL;
+    PUCHAR Backup;
+    PUCHAR Moved;
+    ULONG MovedLength;
+    ULONG Offset = 0;
+    ULONG Foreign = 0;
+    NTSTATUS Status;
+
+    if (Foldable)
+        *Foldable = FALSE;
+    if (RecordNumber != _Secure || !DiskVolume || (Commit && DiskVolume->IsReadOnly) ||
+        !Data || !Header || Header->BaseFileRecord != 0 ||
+        Header->ActualSize > Header->AllocatedSize)
+    {
+        return STATUS_SUCCESS;
+    }
+    ListAttribute = FindAttributeInRecord(TypeAttributeList, NULL, NULL);
+    if (!ListAttribute)
+        return STATUS_SUCCESS;
+    Status = LoadAttributeList();
+    if (!NT_SUCCESS(Status))
+        return Status;
+    Sds = GetAttribute(TypeData, const_cast<PWSTR>(SdsName));
+    if (!Sds)
+        return STATUS_SUCCESS;
+    Owner = GetAttributeOwner(Sds);
+    if (!Owner || Owner == this || !Sds->IsNonResident ||
+        Sds->NonResident.FirstVCN != 0)
+    {
+        return STATUS_SUCCESS;
+    }
+
+    /* Only when the whole stream is the one thing outside the base record. */
+    while (AttributeListData && Offset < AttributeListLength)
+    {
+        PAttributeListEx Entry = reinterpret_cast<PAttributeListEx>(AttributeListData + Offset);
+
+        if (!IsWritableAttributeListEntryValid(Entry, AttributeListLength - Offset))
+            return STATUS_FILE_CORRUPT_ERROR;
+        if (GetFRNFromFileRef(Entry->BaseFileRef) != RecordNumber)
+        {
+            if (Entry->Type != TypeData ||
+                Entry->AttributeId != Sds->AttributeID ||
+                GetFRNFromFileRef(Entry->BaseFileRef) != Owner->RecordNumber)
+            {
+                return STATUS_SUCCESS;
+            }
+            Foreign++;
+        }
+        Offset += Entry->RecordLength;
+    }
+    MovedLength = Sds->Length;
+    if (Foreign != 1 || (MovedLength & 7) != 0 ||
+        MovedLength > Header->AllocatedSize - Header->ActualSize + ListAttribute->Length)
+    {
+        return STATUS_SUCCESS;
+    }
+    if (Foldable)
+        *Foldable = TRUE;
+    if (!Commit)
+        return STATUS_SUCCESS;
+    if (ListAttribute->IsNonResident)
+    {
+        ListRuns = FindNonResidentData(ListAttribute);
+        if (!ListRuns)
+            return STATUS_FILE_CORRUPT_ERROR;
+    }
+
+    Backup = new(PagedPool, TAG_FILE_RECORD) UCHAR[RecordBufferSize];
+    Moved = new(PagedPool, TAG_FILE_RECORD) UCHAR[MovedLength];
+    if (!Backup || !Moved)
+    {
+        Status = STATUS_INSUFFICIENT_RESOURCES;
+        goto Done;
+    }
+    RtlCopyMemory(Backup, Data, RecordBufferSize);
+    RtlCopyMemory(Moved, Sds, MovedLength);
+
+    Status = RemoveAttributeRecord(ListAttribute);
+    if (!NT_SUCCESS(Status))
+        goto Restore;
+    Position = reinterpret_cast<PAttribute>(Data + Header->AttributeOffset);
+    while ((ULONG)Position->AttributeType != (ULONG)TypeAttributeEndMarker &&
+           (ULONG)Position->AttributeType <= (ULONG)TypeData)
+    {
+        if (Position->Length == 0 ||
+            reinterpret_cast<PUCHAR>(Position) + Position->Length + 8 > Data + Header->ActualSize)
+        {
+            Status = STATUS_FILE_CORRUPT_ERROR;
+            goto Restore;
+        }
+        Position = reinterpret_cast<PAttribute>(reinterpret_cast<PUCHAR>(Position) + Position->Length);
+    }
+    RtlMoveMemory(reinterpret_cast<PUCHAR>(Position) + MovedLength,
+                  Position,
+                  (ULONG)((Data + Header->ActualSize) - reinterpret_cast<PUCHAR>(Position)));
+    RtlCopyMemory(Position, Moved, MovedLength);
+    Position->AttributeID = Header->NextAttributeID++;
+    Header->ActualSize += MovedLength;
+
+    Status = DiskVolume->MFT->WriteFileRecordToMFT(this);
+    if (!NT_SUCCESS(Status))
+        goto Restore;
+    delete[] AttributeListData;
+    AttributeListData = NULL;
+    AttributeListLength = 0;
+    ClearDataRunCache();
+
+    /* The base record is durable first: a crash from here on leaves an
+     * orphan extension record and lost clusters, which the check reclaims. */
+    Status = CommitBeforeRelease();
+    if (NT_SUCCESS(Status))
+        Status = DiskVolume->MFT->DeallocateExtensionFileRecord(Owner);
+    if (NT_SUCCESS(Status) && ListRuns)
+        Status = DiskVolume->ReleaseClusters(ListRuns);
+    ClearExtentCache();
+    goto Done;
+
+Restore:
+    RtlCopyMemory(Data, Backup, RecordBufferSize);
+    Header = reinterpret_cast<PFileRecordHeader>(Data);
+    ClearDataRunCache();
+
+Done:
+    FreeDataRun(ListRuns);
+    delete[] Backup;
+    delete[] Moved;
+    return Status;
+}
+
+/* $Secure as Windows expects it: no list, $SDS in the base record. */
+BOOLEAN
+FileRecord::HoldsSecureStreamInBase()
+{
+    static const WCHAR SdsName[] = L"$SDS";
+
+    return RecordNumber == _Secure && Data && Header &&
+           !FindAttributeInRecord(TypeAttributeList, NULL, NULL) &&
+           FindAttributeInRecord(TypeData, const_cast<PWSTR>(SdsName), NULL) != NULL;
+}
+
 NTSTATUS
 FileRecord::RemoveAttributeList()
 {

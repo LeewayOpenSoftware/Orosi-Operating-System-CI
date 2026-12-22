@@ -2036,6 +2036,9 @@ Volume::AssignSecurityId(
     if (!NT_SUCCESS(Status))
         return Status;
 
+    /* Volumes formatted before the single-record rule get repaired here. */
+    (void)SecureFile->FoldSecureStreamIntoBase();
+
     SdsAttribute = SecureFile->GetAttribute(
         TypeData,
         const_cast<PWSTR>(NtfsSdsName));

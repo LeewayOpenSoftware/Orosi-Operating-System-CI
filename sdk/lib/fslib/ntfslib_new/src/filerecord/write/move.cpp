@@ -315,6 +315,7 @@ FileRecord::MoveClusters(_In_ AttributeType AttrType,
      */
     if (AttributeOwner == this &&
         RecordNumber != _MFT &&
+        RecordNumber != _Secure &&
         !FindAttributeInRecord(TypeAttributeList, NULL, NULL) &&
         Header->AllocatedSize >= Header->ActualSize &&
         Header->AllocatedSize - Header->ActualSize < NTFS_MAPPING_GROWTH_HEADROOM)

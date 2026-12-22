@@ -2607,6 +2607,19 @@ static const ULONG ResidentPromotionGrowth = 0x40 - 0x18 + 0x10;
  */
 static const ULONG MappingGrowthHeadroom = NTFS_MAPPING_GROWTH_HEADROOM;
 
+/*
+ * $Secure is the exception: Windows 11 26100.10251 refuses the volume (Ntfs
+ * event 55 on record 9) once $SDS sits in an extension record, so its list is
+ * only created when the mapping really does not fit, and is folded back.
+ */
+BOOLEAN
+FileRecord::MappingGrowthWantsListUpFront() const
+{
+    return RecordNumber != _Secure &&
+           Header->AllocatedSize >= Header->ActualSize &&
+           Header->AllocatedSize - Header->ActualSize < MappingGrowthHeadroom;
+}
+
 NTSTATUS
 FileRecord::SettleGrowthAttributeList()
 {
@@ -2635,7 +2648,8 @@ FileRecord::SettleGrowthAttributeList()
      * record keeps that room; otherwise move part of the largest mapping to
      * an extension record, which the list then names.
      */
-    if (Header->AllocatedSize - Header->ActualSize + ListAttribute->Length >= MappingGrowthHeadroom)
+    if (RecordNumber == _Secure ||
+        Header->AllocatedSize - Header->ActualSize + ListAttribute->Length >= MappingGrowthHeadroom)
         return CollapseUnneededAttributeList();
     (void)ReleaseBaseRecordSpace(MappingGrowthHeadroom);
 
@@ -2682,7 +2696,8 @@ FileRecord::SettleUnneededAttributeList()
     if (!NT_SUCCESS(Status) || !Unneeded)
         return Status;
 
-    if (Header->AllocatedSize - Header->ActualSize + ListAttribute->Length < MappingGrowthHeadroom &&
+    if (RecordNumber != _Secure &&
+        Header->AllocatedSize - Header->ActualSize + ListAttribute->Length < MappingGrowthHeadroom &&
         NT_SUCCESS(ReleaseBaseRecordSpace(MappingGrowthHeadroom)))
     {
         Status = DropUnneededAttributeList(FALSE, &Unneeded);
@@ -3112,8 +3127,7 @@ RestoreResident:
             ULONG SparseLength = *Length;
 
             if (AttributeOwner == this &&
-                Header->AllocatedSize >= Header->ActualSize &&
-                Header->AllocatedSize - Header->ActualSize < MappingGrowthHeadroom)
+                MappingGrowthWantsListUpFront())
             {
                 Status = EnsureAttributeListForMappingGrowth(AttrType,
                                                              StreamName,
@@ -3186,10 +3200,7 @@ RestoreResident:
             BOOLEAN KeepHeadroom;
 
             if (AttributeOwner == this &&
-                Header->AllocatedSize >=
-                    Header->ActualSize &&
-                Header->AllocatedSize -
-                    Header->ActualSize < MappingGrowthHeadroom)
+                MappingGrowthWantsListUpFront())
             {
                 Status =
                     EnsureAttributeListForMappingGrowth(
@@ -3217,6 +3228,7 @@ RestoreResident:
              */
             KeepHeadroom =
                 AttributeOwner == this &&
+                RecordNumber != _Secure &&
                 !ListCreatedHere &&
                 FindAttributeInRecord(TypeAttributeList, NULL, NULL);
             if (KeepHeadroom)
@@ -7691,8 +7703,7 @@ FileRecord::ResizeCompressedData(_In_opt_ PWSTR StreamName,
         return STATUS_FILE_CORRUPT_ERROR;
     if (AttributeOwner == this &&
         !GetAttribute(TypeAttributeList, NULL) &&
-        Header->AllocatedSize >= Header->ActualSize &&
-        Header->AllocatedSize - Header->ActualSize < MappingGrowthHeadroom)
+        MappingGrowthWantsListUpFront())
     {
         Status = EnsureAttributeListForMappingGrowth(TypeData,
                                                      StreamName,

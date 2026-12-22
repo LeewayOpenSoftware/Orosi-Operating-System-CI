@@ -1304,6 +1304,14 @@ public:
         _In_ BOOLEAN Commit,
         _Out_ PBOOLEAN Unneeded);
 
+    BOOLEAN
+    HoldsSecureStreamInBase();
+
+    NTSTATUS
+    FoldSecureStreamIntoBase(
+        _In_ BOOLEAN Commit = TRUE,
+        _Out_opt_ PBOOLEAN Foldable = NULL);
+
     NTSTATUS
     CollapseUnneededAttributeList();
 
@@ -1649,6 +1657,9 @@ private:
 
     NTSTATUS
     CreateInitialAttributeList(_In_opt_ PAttribute GrowingData = NULL);
+
+    BOOLEAN
+    MappingGrowthWantsListUpFront() const;
 
     NTSTATUS
     EnsureAttributeListForMappingGrowth(
