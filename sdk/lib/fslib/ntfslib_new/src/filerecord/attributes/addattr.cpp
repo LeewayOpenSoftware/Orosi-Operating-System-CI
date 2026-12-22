@@ -1385,11 +1385,7 @@ Done:
     return Status;
 }
 
-/*
- * Windows writes name offset 0x1A in every attribute list entry, named or
- * not, and 26100.10251 treats a list as corrupt when an unnamed entry carries
- * 0. Returns the entries that differ; with Commit they are set.
- */
+/* Windows writes 0x1A in every entry, named or not; returns the entries that differ. */
 ULONG
 FileRecord::FixAttributeListNameOffsets(
     _Inout_updates_bytes_(Length) PUCHAR List,
@@ -1400,7 +1396,7 @@ FileRecord::FixAttributeListNameOffsets(
     ULONG Offset = 0;
     ULONG Count = 0;
 
-    while (List && Length - Offset >= NameStart && Offset < Length)
+    while (List && Offset < Length && Length - Offset >= NameStart)
     {
         PAttributeListEx Entry = reinterpret_cast<PAttributeListEx>(List + Offset);
 
@@ -1417,7 +1413,6 @@ FileRecord::FixAttributeListNameOffsets(
     return Count;
 }
 
-/* Lists written before that rule was known are rewritten in place. */
 NTSTATUS
 FileRecord::NormalizeAttributeList(
     _In_ BOOLEAN Commit,
