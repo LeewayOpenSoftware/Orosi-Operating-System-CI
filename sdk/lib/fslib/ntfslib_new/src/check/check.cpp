@@ -673,6 +673,18 @@ VolumeCheck::CheckRecord(_In_ ULONGLONG Number, _Inout_ PUCHAR Record)
         return;
     }
 
+    /*
+     * An extension record of a file that carries no attribute list is an
+     * orphan: a move back into the base record was cut before the record was
+     * freed. Its clusters are the base record's, so it claims none.
+     */
+    if (Owner < Number && TestBit(InUseMap, Owner) && !TestBit(AttrListMap, Owner))
+    {
+        Event(NtfsCheckRecordCorrupt, Number, 0);
+        RememberCorrupt(Number, RecordFaults - Faults, TRUE);
+        return;
+    }
+
     CheckAttributes(Number, Owner, Record);
     if (RecordFaults == Faults && Owner != Number)
     {

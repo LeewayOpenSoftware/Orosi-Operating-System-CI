@@ -369,6 +369,21 @@ NtfsWriteVolume(_In_ ULONGLONG Offset,
         return STATUS_INVALID_DEVICE_STATE;
     if (!NtfsImageWritable)
         return STATUS_MEDIA_WRITE_PROTECTED;
+    /* Crash tests: NTFSLIB_TEST_CUT_AFTER_WRITES=N ends the process before write N+1. */
+    {
+        static long Remaining = -2;
+
+        if (Remaining == -2)
+        {
+            const char* Value = getenv("NTFSLIB_TEST_CUT_AFTER_WRITES");
+
+            Remaining = Value ? atol(Value) : -1;
+        }
+        if (Remaining == 0)
+            _exit(86);
+        if (Remaining > 0)
+            Remaining--;
+    }
     if (!Buffer && Length != 0)
         return STATUS_INVALID_PARAMETER;
     if (Offset > INT64_MAX ||
