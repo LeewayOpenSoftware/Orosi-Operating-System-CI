@@ -37,6 +37,7 @@ typedef struct _EX_POOL_STATE
     POOL_LOCK GrowLock;
     ULONG_PTR SharedLow;
     ULONG_PTR SharedHigh;
+    SIZE_T SharedFloor;
     ULONG RegionsUsed[EX_POOL_HEAP_COUNT];
     SIZE_T GrownBytes[EX_POOL_HEAP_COUNT];
     volatile LONG Generation[EX_POOL_HEAP_COUNT];

@@ -89,7 +89,10 @@ ExpPoolExtend(
     ULONG Slot = ExpPoolState.RegionsUsed[HeapIndex];
     SIZE_T Gap = ExpPoolState.SharedHigh - ExpPoolState.SharedLow;
     SIZE_T Bytes = ExpPoolState.GrownBytes[HeapIndex];
-    SIZE_T Share = (Gap / 2) & ~(SIZE_T)POOL_UNIT_MASK;
+    SIZE_T Other = ExpPoolState.GrownBytes[HeapIndex == EX_POOL_HEAP_NONPAGED ? EX_POOL_HEAP_EXECUTABLE
+                                                                              : EX_POOL_HEAP_NONPAGED];
+    SIZE_T Held;
+    SIZE_T Share;
     PPOOL_VA_REGION Region;
     POOL_BACKING Backing;
     ULONG_PTR Base;
@@ -101,6 +104,11 @@ ExpPoolExtend(
     POOL_ASSERT((Bytes & POOL_UNIT_MASK) == 0);
     POOL_ASSERT(ExpPoolState.Heap[HeapIndex] == NULL ||
                 Slot == PoolHeapRegionCount(ExpPoolState.Heap[HeapIndex]));
+
+    /* Each heap keeps a guaranteed part of the shared range to grow into. */
+    Held = (Other < ExpPoolState.SharedFloor) ? ExpPoolState.SharedFloor - Other : 0;
+    Gap = (Gap > Held) ? Gap - Held : 0;
+    Share = (Gap / 2) & ~(SIZE_T)POOL_UNIT_MASK;
 
     if (Slot >= POOL_MAX_REGIONS || Units == 0 || Units >= (Gap >> POOL_UNIT_SHIFT))
         return STATUS_NO_MEMORY;
@@ -201,6 +209,8 @@ InitializePool(
                                   ~(ULONG_PTR)POOL_UNIT_MASK;
         if (ExpPoolState.SharedHigh < ExpPoolState.SharedLow)
             ExpPoolState.SharedHigh = ExpPoolState.SharedLow;
+        ExpPoolState.SharedFloor = ((ExpPoolState.SharedHigh - ExpPoolState.SharedLow) / 4) &
+                                   ~(SIZE_T)POOL_UNIT_MASK;
 
         PoolBackResidentBacking(&Backing);
         Status = PoolVaRegionInitialize(First, Layout.NonPagedResidentBase, Layout.NonPagedResidentBytes,

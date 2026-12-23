@@ -807,6 +807,57 @@ SectionReservedPageFile(void)
 
 static
 void
+SectionReservedSparse(void)
+{
+    TEST_WORLD World;
+    MI_ADDRESS_SPACE A;
+    PMI_SEGMENT Segment;
+    PMI_CHUNK_INDEX Index;
+    ULONG64 Base = 0;
+    ULONG64 ViewSize = 4096 * 4096ULL;
+    ULONG64 Far = (1ULL << 28) - 4096;
+    ULONG Chunks = 0;
+    NTSTATUS Status;
+
+    WorldCreate(&World, 512, 1, 1000);
+    World.Machine.StrictTlb = TRUE;
+    WorldAttachPageFile(&World, 1024);
+    SpaceCreate(&World, 0, &A);
+
+    /* Address range takes no page tables before it is committed. */
+    CHECK(NT_SUCCESS(MiSegmentCreateReserved(&World.System, 1ULL << 40, MI_PROT_EXECUTE_READWRITE, NULL, NULL,
+                                             &Segment)));
+    CHECK(Segment->ChunkIndex == NULL);
+    CHECK(NT_SUCCESS(MiMapViewEx(&A, Segment, &Base, Far * 4096, &ViewSize, MI_PROT_READWRITE, 0, ~0ULL,
+                                 MI_PROT_READWRITE, TRUE)));
+    UserRead64(&World, 0, Base + 600 * 4096, &Status);
+    CHECK(Status == STATUS_ACCESS_VIOLATION);
+    CHECK(Segment->ChunkIndex == NULL);
+
+    CHECK(MiSegmentCommitPages(Segment, Far, 4096) == STATUS_COMMITMENT_LIMIT);
+    CHECK(Segment->ChunkIndex == NULL);
+    CHECK(MI_ATOMIC_READ64(&World.System.CommittedPages) == 0);
+
+    CHECK(NT_SUCCESS(MiSegmentCommitPages(Segment, Far + 500, 40)));
+    CHECK(MI_ATOMIC_READ64(&World.System.CommittedPages) == 40);
+    for (Index = Segment->ChunkIndex; Index != NULL; Index = Index->Next)
+        Chunks++;
+    CHECK(Chunks == 2);
+    CHECK(NT_SUCCESS(UserWrite64(&World, 0, Base + 539 * 4096, 0x5EC0ULL)));
+    CHECK(UserRead64(&World, 0, Base + 539 * 4096, &Status) == 0x5EC0ULL);
+    UserRead64(&World, 0, Base + 540 * 4096, &Status);
+    CHECK(Status == STATUS_ACCESS_VIOLATION);
+
+    CHECK(NT_SUCCESS(MiUnmapView(&A, Base)));
+    MiSegmentDereference(Segment);
+    CHECK(MI_ATOMIC_READ64(&World.System.CommittedPages) == 0);
+    SpaceDestroy(&World, 0, &A);
+    WorldExpectClean(&World, 512);
+    WorldDestroy(&World);
+}
+
+static
+void
 SectionCopyOnWrite(void)
 {
     TEST_WORLD World;
@@ -2294,6 +2345,7 @@ TestSection(void)
     SectionPageFileBacked();
     SectionViewCommitCompatibility();
     SectionReservedPageFile();
+    SectionReservedSparse();
     SectionCopyOnWrite();
     SectionCopyOnWriteOwnerCharge();
     SectionSystemSpaceView();

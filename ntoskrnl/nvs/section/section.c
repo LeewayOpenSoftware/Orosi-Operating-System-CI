@@ -122,7 +122,7 @@ BOOLEAN
 MiSegmentSparse(
     _In_ PMI_SEGMENT Segment)
 {
-    return (BOOLEAN)(Segment->Kind == MiSegmentDataFile);
+    return (BOOLEAN)(Segment->Kind == MiSegmentDataFile || Segment->Reserved);
 }
 
 static
@@ -693,6 +693,7 @@ MiSegmentCommitPages(
 {
     NTSTATUS Status = STATUS_SUCCESS;
     LONG64 Needed = 0;
+    LONG64 Committed = 0;
     ULONG64 Last;
     ULONG64 Page;
 
@@ -707,8 +708,21 @@ MiSegmentCommitPages(
 
     for (Page = FirstPage; Page < Last; Page++)
     {
-        if (MiSoftKind(MiArchPteRead(MiSegmentProto(Segment, Page))) == MiSoftDecommitted)
+        PMI_PTE Proto = MiSegmentProtoPresent(Segment, Page);
+
+        if (Proto == NULL)
+        {
+            ULONG64 Next = MiSegmentNextChunkPage(Page);
+
+            if (Next > Last)
+                Next = Last;
+            Needed += (LONG64)(Next - Page);
+            Page = Next - 1;
+        }
+        else if (MiSoftKind(MiArchPteRead(Proto)) == MiSoftDecommitted)
+        {
             Needed++;
+        }
     }
 
     if (Needed != 0 && !MiSegmentChargeCommit(Segment, Needed))
@@ -719,12 +733,27 @@ MiSegmentCommitPages(
     {
         for (Page = FirstPage; Page < Last; Page++)
         {
-            PMI_PTE Proto = MiSegmentProto(Segment, Page);
-            MI_PTE Pte = MiArchPteRead(Proto);
+            PMI_PTE Proto = MiSegmentProtoEnsure(Segment, Page);
+            MI_PTE Pte;
 
+            if (Proto == NULL)
+            {
+                Status = STATUS_INSUFFICIENT_RESOURCES;
+                break;
+            }
+
+            Pte = MiArchPteRead(Proto);
             if (MiSoftKind(Pte) == MiSoftDecommitted)
+            {
                 MiArchPteWrite(Proto, MiSoftMake(MiSoftDemandZero, MiSoftProtection(Pte), 0));
+                Committed++;
+            }
         }
+
+        /* Pages committed before a failure stay committed; only the unused charge goes back. */
+        MI_ASSERT(Committed <= Needed && (Committed == Needed || !NT_SUCCESS(Status)));
+        Segment->CommitCharge -= Needed - Committed;
+        MI_ATOMIC_ADD64(&Segment->System->CommittedPages, -(Needed - Committed));
     }
 
     MI_MUTEX_RELEASE(&Segment->Lock);
@@ -826,10 +855,10 @@ MiSegmentAdoptFrame(
     }
     else
     {
-        Proto = MiSegmentProto(Segment, Page);
-        Pte = MiArchPteRead(Proto);
+        Proto = MiSegmentProtoPresent(Segment, Page);
+        Pte = MiSegmentProtoRead(Segment, Page);
 
-        if (MiSoftKind(Pte) != MiSoftDemandZero)
+        if (Proto == NULL || MiSoftKind(Pte) != MiSoftDemandZero)
         {
             Status = STATUS_CONFLICTING_ADDRESSES;
         }
@@ -1509,7 +1538,7 @@ MiViewPageCommitted(
 
     Page = Vad->SegmentPageOffset + ((VirtualAddress - MI_VAD_START(Vad)) >> PAGE_SHIFT);
     return (BOOLEAN)(Page < MiSegmentPages(Segment) &&
-                     MiSoftKind(MiArchPteRead(MiSegmentProto(Segment, Page))) != MiSoftDecommitted);
+                     MiSoftKind(MiSegmentProtoRead(Segment, Page)) != MiSoftDecommitted);
 }
 
 ULONG
@@ -1891,7 +1920,7 @@ MiResolvePrototypeFault(
 
     Proto = MiSegmentProtoPresent(Segment, Page);
     if (Proto == NULL)
-        return STATUS_PENDING_PAGE_IN;
+        return Segment->Reserved ? STATUS_ACCESS_VIOLATION : STATUS_PENDING_PAGE_IN;
     ProtoPte = MiArchPteRead(Proto);
     Frame = (ULONG)MiSoftValue(ProtoPte);
 
@@ -3306,7 +3335,8 @@ MiSegmentFaultIn(
     ULONG Frame;
 
     MI_MUTEX_ACQUIRE(&Segment->Lock);
-    if (Page >= MiSegmentPages(Segment))
+    if (Page >= MiSegmentPages(Segment) ||
+        (Segment->Reserved && MiSegmentProtoPresent(Segment, Page) == NULL))
     {
         Status = STATUS_ACCESS_VIOLATION;
     }
