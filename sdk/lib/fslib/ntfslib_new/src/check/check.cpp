@@ -276,6 +276,7 @@ private:
     void RememberOrphan(_In_ ULONGLONG Number);
     NTSTATUS WriteMftBitmap();
     void CommitMftBitmap(_In_ BOOLEAN IndexesRepaired);
+    BOOLEAN IsStaleExtension(_In_ ULONGLONG Number, _In_ ULONGLONG BaseReference);
     void PlanRecordFrees();
     void RepairRecordsPass();
     void DropTakenNames();
@@ -596,6 +597,72 @@ VolumeCheck::CheckAttributes(_In_ ULONGLONG Number, _In_ ULONGLONG Owner, _In_ P
     Event(NtfsCheckRecordCorrupt, Number, Offset);
 }
 
+struct ListSearchContext
+{
+    ULONGLONG Record;
+    BOOLEAN Found;
+};
+
+static BOOLEAN
+FindListedRecord(_In_ void* Context, _In_ const AttributeListEx* Entry)
+{
+    ListSearchContext* Search = static_cast<ListSearchContext*>(Context);
+
+    if ((Entry->BaseFileRef & 0x0000FFFFFFFFFFFFULL) == Search->Record)
+        Search->Found = TRUE;
+    return TRUE;
+}
+
+/* TRUE for an extension record its base does not use. A base that is not
+ * complete without it may have lost its list, so that record is kept. */
+BOOLEAN
+VolumeCheck::IsStaleExtension(_In_ ULONGLONG Number, _In_ ULONGLONG BaseReference)
+{
+    ULONGLONG Owner = BaseReference & 0x0000FFFFFFFFFFFFULL;
+    ListSearchContext Search = { Number, FALSE };
+    ULONG Dropped, DroppedNames;
+    BOOLEAN DroppedData;
+    BOOLEAN Stale = FALSE;
+    PAttribute Attr;
+    PFileRecord Base;
+
+    if (Number < CHECK_FIRST_USER_RECORD || Owner < CHECK_FIRST_USER_RECORD || Owner >= RecordCount ||
+        !NT_SUCCESS(V->MFT->GetFileRecord((ULONG)Owner, &Base, TRUE)))
+        return FALSE;
+
+    if (!(Base->Header->Flags & FR_IN_USE) || Base->Header->SequenceNumber != (USHORT)(BaseReference >> 48))
+    {
+        Stale = TRUE;
+    }
+    else if (Base->Header->BaseFileRecord == 0 &&
+             (!Base->GetAttribute(TypeAttributeList, NULL) ||
+              NT_SUCCESS(Base->FilterAttributeList(FindListedRecord, &Search, FALSE, &Dropped, &DroppedNames, &DroppedData))) &&
+             !Search.Found && Base->GetAttribute(TypeFileName, NULL))
+    {
+        if (Base->Header->Flags & FR_IS_DIRECTORY)
+        {
+            Stale = Base->GetAttribute(TypeIndexRoot, const_cast<PWSTR>(L"$I30")) != NULL;
+        }
+        else if ((Attr = Base->GetAttribute(TypeData, NULL)) != NULL)
+        {
+            Stale = !Attr->IsNonResident || Attr->NonResident.AllocatedSize == 0;
+            if (!Stale)
+            {
+                PDataRun Runs = Base->FindNonResidentData(Attr);
+                ULONGLONG Clusters = 0;
+
+                for (PDataRun Run = Runs; Run; Run = Run->NextRun)
+                    Clusters += Run->Length;
+                Stale = Clusters >= Attr->NonResident.AllocatedSize / ClusterSize;
+                if (Runs)
+                    FreeDataRun(Runs);
+            }
+        }
+    }
+    delete Base;
+    return Stale;
+}
+
 void
 VolumeCheck::CheckRecord(_In_ ULONGLONG Number, _Inout_ PUCHAR Record)
 {
@@ -671,6 +738,14 @@ VolumeCheck::CheckRecord(_In_ ULONGLONG Number, _Inout_ PUCHAR Record)
     else if (Owner >= RecordCount)
     {
         Event(NtfsCheckRecordCorrupt, Number, 0);
+        return;
+    }
+
+    if (Owner != Number && IsStaleExtension(Number, Header->BaseFileRecord))
+    {
+        /* Its clusters are not counted: the bitmap pass frees what no file uses. */
+        Event(NtfsCheckRecordCorrupt, Number, 0);
+        RememberCorrupt(Number, RecordFaults - Faults, TRUE);
         return;
     }
 

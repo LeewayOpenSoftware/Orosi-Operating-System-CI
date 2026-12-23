@@ -158,15 +158,20 @@ while test "$count" -lt 60; do
 done
 clean "$sound"
 
-# An extension record whose base has no attribute list: the check used to
-# end with no problem left and the volume clean. Each case has its own
-# image, since a file just closed can stay busy on some hosts.
+# An extension record whose base has no attribute list: reported before the
+# repair, which frees the record. Each case has its own image, since a file
+# just closed can stay busy on some hosts.
 image="$workdir/extension.ntfs"
 cp "$sound" "$image"
 python3 -I "$tool" "$image" extension
 reported "$image" ro 8
-reported "$image" fix 8
-reported "$image" ro 8
+check "$image" fix
+if test "$rc" -ne 0; then
+    cat "$image.out" >&2
+    echo "extension fix: expected the record to be freed, got exit $rc" >&2
+    exit 1
+fi
+clean "$image"
 
 # A mapping that does not cover its allocation: reported, next to the
 # finding of the check itself.
