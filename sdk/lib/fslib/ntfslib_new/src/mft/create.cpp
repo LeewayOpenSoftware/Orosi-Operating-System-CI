@@ -520,7 +520,24 @@ MasterFileTable::CreateFileInDirectory(
         FileReference,
         FileName);
     if (!NT_SUCCESS(Status))
+    {
+        Directory UndoIndex(DiskVolume);
+        UNICODE_STRING LongName = NtfsMakeCountedUnicodeString(
+            FileName->Name,
+            (USHORT)(FileName->NameLength * sizeof(WCHAR)));
+
+        /* The entry may be in the index already; while it is, the record must stay. */
+        RollbackStatus = UndoIndex.RemoveFileFromDirectory(
+            Parent,
+            FileReference,
+            &LongName);
+        if (!NT_SUCCESS(RollbackStatus) && RollbackStatus != STATUS_NOT_FOUND)
+        {
+            RecordPublished = TRUE;
+            goto Done;
+        }
         goto Rollback;
+    }
 
     if (ShortValue)
     {

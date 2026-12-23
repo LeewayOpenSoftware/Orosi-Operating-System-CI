@@ -299,6 +299,24 @@ if(BUILD_TESTING)
         COMMAND ntfslib_lost_write_dirty_test
     )
 
+    add_executable(ntfslib_refused_commit_test
+        tests/refused_commit.cpp
+    )
+    target_compile_features(ntfslib_refused_commit_test PRIVATE cxx_std_17)
+    target_compile_options(ntfslib_refused_commit_test PRIVATE
+        -Wall
+        -Wextra
+    )
+    target_link_options(ntfslib_refused_commit_test PRIVATE
+        -Wl,--wrap=NtfsCommitRangeContext
+        -Wl,--wrap=NtfsFlushVolumeContext
+    )
+    target_link_libraries(ntfslib_refused_commit_test PRIVATE ntfslib_linux ntfslib_format_host)
+    add_test(
+        NAME ntfslib_linux_refused_commit
+        COMMAND ntfslib_refused_commit_test
+    )
+
     add_executable(ntfslib_clean_check_after_lost_write_test
         tests/clean_check_after_lost_write.cpp
     )
