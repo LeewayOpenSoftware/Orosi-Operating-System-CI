@@ -9,7 +9,7 @@ extern "C" {
 }
 #include "msconfig_pages.hpp"
 #include "../../winver/src/system.hpp"
-extern "C" BOOL GetSystemName(PWSTR buffer,SIZE_T count); // dll/cpl/sysdm/smbios.c
+extern "C" BOOL GetSystemName(PWSTR buffer,SIZE_T count); // smbios.c
 namespace orosi {
 Text msconfigText(UINT id){const wchar_t* p=nullptr;int n=LoadStringW(GetModuleHandleW(nullptr),id,reinterpret_cast<LPWSTR>(&p),0);return n>0?Text(p,size_t(n)):Text{};}
 Text msconfigFormat(UINT id,std::initializer_list<DWORD_PTR> args){

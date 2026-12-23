@@ -8,31 +8,6 @@
 
 LANGUAGE LANG_SLOVAK, SUBLANG_DEFAULT
 
-IDD_PROPPAGEGENERAL DIALOGEX 0, 0, 256, 218
-STYLE DS_SHELLFONT | WS_CHILD | WS_DISABLED | WS_CAPTION
-CAPTION "Všeobecné"
-FONT 8, "MS Shell Dlg"
-BEGIN
-    CONTROL "", IDC_ROSIMG, "Static", SS_OWNERDRAW, 4, 5, 248, 111
-    LTEXT "Systém:", IDC_STATIC, 4, 116, 100, 9
-    LTEXT REACTOS_STR_PRODUCT_NAME, IDC_STATIC, 10, 128, 116, 9
-    LTEXT "Verzia", IDC_ROSVERSION, 10, 137, 116, 9
-    LTEXT KERNEL_VERSION_REVISION_RC, IDC_ROSREVISION, 10, 146, 118, 9, SS_LEFTNOWORDWRAP
-    LTEXT "Target: Windows 11 (NT 10.0.26100 interface level)", IDC_ROSTARGET, 10, 155, 116, 18
-    LTEXT "Build", IDC_ROSBUILD, 10, 173, 116, 9, SS_LEFTNOWORDWRAP
-    LTEXT "System Uptime:", IDC_STATIC, 4, 182, 100, 9
-    LTEXT "", IDC_UPTIME, 10, 191, 116, 9
-    LTEXT "Počítač:", IDC_STATIC, 124, 116, 100, 9
-    LTEXT "", IDC_MACHINELINE1, 130, 128, 118, 9
-    LTEXT "", IDC_MACHINELINE2, 130, 137, 118, 9
-    LTEXT "", IDC_MACHINELINE3, 130, 146, 118, 9
-    LTEXT "", IDC_MACHINELINE4, 130, 155, 118, 9
-    LTEXT "", IDC_MACHINELINE5, 130, 164, 118, 9
-    LTEXT "", IDC_MACHINELINE6, 130, 173, 118, 9
-    CONTROL "Navštívte <A HREF=""https://libernt.com/"">domovskú stránku systému Orosi</A>", IDC_ROSHOMEPAGE_LINK, "SysLink", WS_CHILD | WS_VISIBLE | WS_TABSTOP, 10, 200, 140, 10
-    PUSHBUTTON "Zobraziť &licenciu...", IDC_LICENCE, 170, 198, 78, 15
-END
-
 IDD_PROPPAGEHARDWARE DIALOGEX 0, 0, 256, 218
 STYLE DS_SHELLFONT | WS_CHILD | WS_DISABLED | WS_CAPTION
 CAPTION "Hardvér"
@@ -60,39 +35,14 @@ BEGIN
     LTEXT "Na vykonanie väčšiny z týchto zmien sú potrebné privilégia správcu.", IDC_STATIC, 12, 5, 236, 8
     GROUPBOX "Výkon", IDC_STATIC, 6, 18, 244, 50
     LTEXT "Nastavením možností výkonu môžete kontrolovať, ako majú aplikácie využívať pamäť. Tieto nastavenia ovplyvňujú rýchlosť práce počítača.", IDC_STATIC, 16, 29, 210, 27
-    PUSHBUTTON "&Nastavenie", IDC_PERFOR, 194, 48, 50, 15
+    PUSHBUTTON "&Nastavenie...", IDC_PERFOR, 169, 48, 75, 15
     GROUPBOX "Používateľské profily", IDC_STATIC, 6, 75, 244, 48
     LTEXT "Nastavenie pracovnej plochy súvisiace s prihlásením", IDC_STATIC, 16, 88, 210, 20
-    PUSHBUTTON "Nastav&enie", IDC_USERPROFILE, 194, 103, 50, 15
+    PUSHBUTTON "Nastav&enie...", IDC_USERPROFILE, 169, 103, 75, 15
     GROUPBOX "Spúšťanie a obnovovanie", IDC_STATIC, 6, 131, 244, 52
     LTEXT "Možnosti spustenia a obnovenia systému upravujú, ako má byť počítač spustený a čo má urobiť, ak nejaká chyba zapríčiní zlyhanie systému.", IDC_STATIC, 16, 144, 210, 27
-    PUSHBUTTON "Na&stavenie", IDC_STAREC, 194, 162, 50, 15
-    PUSHBUTTON "System Settings", IDC_SYSSETTINGS, 6, 192, 80, 15
-    PUSHBUTTON "&Premenné prostredia", IDC_ENVVAR, 88, 192, 80, 15
-    PUSHBUTTON "&Hlásenie chýb", IDC_ERRORREPORT, 170, 192, 80, 15
-END
-
-IDD_SYSSETTINGS DIALOGEX 0, 0, 221, 106
-STYLE DS_SHELLFONT | DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU
-CAPTION "System Settings"
-FONT 8, "MS Shell Dlg", 0, 0, 0x1
-BEGIN
-    GROUPBOX "Version Info", IDC_STATIC, 6, 3, 210, 73
-    LTEXT "Orosi is built as a server OS and reports as such. Check this box to change this for applications only.", IDC_STATIC, 15, 15, 183, 41
-    CONTROL "Report as Workstation", IDC_REPORTASWORKSTATION, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 16, 57, 190, 10
-    PUSHBUTTON "OK", IDOK, 166, 83, 50, 14
-END
-
-IDD_ERRORREPORTING DIALOGEX 0, 0, 240, 150
-STYLE DS_SHELLFONT | DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU
-CAPTION "Diagnostic Data"
-FONT 8, "MS Shell Dlg", 0, 0, 0x1
-BEGIN
-    LTEXT "Orosi always sends required diagnostic data to the project: the build, the boot result and time, the hardware and crash summaries. This cannot be turned off.", IDC_STATIC, 7, 7, 226, 33
-    AUTOCHECKBOX "Also send &optional diagnostic data (error entries of the system event log)", IDC_SENDOPTIONAL, 7, 46, 226, 20, BS_MULTILINE | BS_TOP | WS_TABSTOP
-    LTEXT "Optional data is off unless you turn it on. It contains no files, documents or network addresses. See libernt.com/legal.", IDC_OPTIONALINFO, 7, 72, 226, 33
-    DEFPUSHBUTTON "OK", IDOK, 129, 128, 50, 14
-    PUSHBUTTON "Cancel", IDCANCEL, 183, 128, 50, 14
+    PUSHBUTTON "Na&stavenie...", IDC_STAREC, 169, 162, 75, 15
+    PUSHBUTTON "&Premenné prostredia...", IDC_ENVVAR, 150, 192, 100, 15
 END
 
 IDD_HARDWAREPROFILES DIALOGEX 6, 18, 254, 234
@@ -373,13 +323,6 @@ BEGIN
     IDS_CPLSYSTEMNAME "Systém"
     IDS_CPLSYSTEMDESCRIPTION "Zobrazí informácie o počítači, zmenách rôznych systémových a hardvérových nastavení."
     IDS_PERFORMANCEOPTIONS "Performance Options"
-    IDS_MEGABYTE "MB pamäte RAM"
-    IDS_GIGABYTE "GB pamäte RAM"
-    IDS_TERABYTE "TB pamäte RAM"
-    IDS_PETABYTE "PB pamäte RAM"
-    IDS_MEGAHERTZ "MHz"
-    IDS_GIGAHERTZ "GHz"
-    IDS_UPTIME_FORMAT "%lu Days, %02lu:%02lu:%02lu"
     IDS_VARIABLE "Premenná"
     IDS_VALUE "Hodnota"
     IDS_NO_DUMP "(Žiadne)"

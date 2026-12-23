@@ -8,31 +8,6 @@
 
 LANGUAGE LANG_CHINESE, SUBLANG_CHINESE_HONGKONG
 
-IDD_PROPPAGEGENERAL DIALOGEX 0, 0, 256, 218
-STYLE DS_SHELLFONT | WS_CHILD | WS_DISABLED | WS_CAPTION
-CAPTION "一般"
-FONT 9, "新細明體"
-BEGIN
-    CONTROL "", IDC_ROSIMG, "Static", SS_OWNERDRAW, 4, 5, 248, 111
-    LTEXT "系統：", IDC_STATIC, 4, 116, 100, 9
-    LTEXT REACTOS_STR_PRODUCT_NAME, IDC_STATIC, 10, 128, 116, 9
-    LTEXT "版本", IDC_ROSVERSION, 10, 137, 116, 9
-    LTEXT KERNEL_VERSION_REVISION_RC, IDC_ROSREVISION, 10, 146, 118, 9, SS_LEFTNOWORDWRAP
-    LTEXT "Target: Windows 11 (NT 10.0.26100 interface level)", IDC_ROSTARGET, 10, 155, 116, 18
-    LTEXT "Build", IDC_ROSBUILD, 10, 173, 116, 9, SS_LEFTNOWORDWRAP
-    LTEXT "系統啟動時間：", IDC_STATIC, 4, 182, 100, 9
-    LTEXT "", IDC_UPTIME, 10, 191, 116, 9
-    LTEXT "電腦：", IDC_STATIC, 124, 116, 100, 9
-    LTEXT "", IDC_MACHINELINE1, 130, 128, 118, 9
-    LTEXT "", IDC_MACHINELINE2, 130, 137, 118, 9
-    LTEXT "", IDC_MACHINELINE3, 130, 146, 118, 9
-    LTEXT "", IDC_MACHINELINE4, 130, 155, 118, 9
-    LTEXT "", IDC_MACHINELINE5, 130, 164, 118, 9
-    LTEXT "", IDC_MACHINELINE6, 130, 173, 118, 9
-    CONTROL "請訪問 <A HREF=""https://libernt.com/"">Orosi 首頁</A>", IDC_ROSHOMEPAGE_LINK, "SysLink", WS_CHILD | WS_VISIBLE | WS_TABSTOP, 10, 200, 140, 10
-    PUSHBUTTON "查看版權訊息(&L)...", IDC_LICENCE, 170, 198, 78, 15
-END
-
 IDD_PROPPAGEHARDWARE DIALOGEX 0, 0, 256, 218
 STYLE DS_SHELLFONT | WS_CHILD | WS_DISABLED | WS_CAPTION
 CAPTION "硬件"
@@ -60,39 +35,14 @@ BEGIN
     LTEXT "要進行大多數改動，您必須以管理員身分登入。", IDC_STATIC, 12, 5, 236, 8
     GROUPBOX "性能", IDC_STATIC, 6, 18, 244, 50
     LTEXT "性能選項控制應用程式如何使用記憶體。這將會影響電腦運行速度。", IDC_STATIC, 16, 29, 228, 17
-    PUSHBUTTON "設定", IDC_PERFOR, 194, 48, 50, 15
+    PUSHBUTTON "設定...", IDC_PERFOR, 169, 48, 75, 15
     GROUPBOX "使用者設定檔", IDC_STATIC, 6, 75, 244, 48
     LTEXT "與您登入時相關的桌面設定", IDC_STATIC, 16, 88, 228, 20
-    PUSHBUTTON "設定", IDC_USERPROFILE, 194, 103, 50, 15
+    PUSHBUTTON "設定...", IDC_USERPROFILE, 169, 103, 75, 15
     GROUPBOX "啟動和故障恢復", IDC_STATIC, 6, 131, 244, 52
     LTEXT "啟動和故障恢復選項指定電腦如何啟動並設定系統失敗時所需要採取的動作。", IDC_STATIC, 16, 144, 228, 19
-    PUSHBUTTON "設定", IDC_STAREC, 194, 162, 50, 15
-    PUSHBUTTON "系統設定", IDC_SYSSETTINGS, 6, 192, 80, 15
-    PUSHBUTTON "環境變數", IDC_ENVVAR, 88, 192, 80, 15
-    PUSHBUTTON "錯誤報告", IDC_ERRORREPORT, 170, 192, 80, 15
-END
-
-IDD_SYSSETTINGS DIALOGEX 0, 0, 221, 106
-STYLE DS_SHELLFONT | DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU
-CAPTION "系統設定"
-FONT 9, "新細明體", 0, 0, 0x1
-BEGIN
-    GROUPBOX "版本資訊", IDC_STATIC, 6, 3, 210, 73
-    LTEXT "Orosi 是以伺服器作業系統為基礎構建並以此報告。核取此方塊以變更（只對應用程式有效）。", IDC_STATIC, 15, 15, 183, 41
-    CONTROL "報告為工作站(&R)", IDC_REPORTASWORKSTATION, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 16, 57, 190, 10
-    PUSHBUTTON "確定", IDOK, 166, 83, 50, 14
-END
-
-IDD_ERRORREPORTING DIALOGEX 0, 0, 240, 150
-STYLE DS_SHELLFONT | DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU
-CAPTION "Diagnostic Data"
-FONT 8, "MS Shell Dlg", 0, 0, 0x1
-BEGIN
-    LTEXT "Orosi always sends required diagnostic data to the project: the build, the boot result and time, the hardware and crash summaries. This cannot be turned off.", IDC_STATIC, 7, 7, 226, 33
-    AUTOCHECKBOX "Also send &optional diagnostic data (error entries of the system event log)", IDC_SENDOPTIONAL, 7, 46, 226, 20, BS_MULTILINE | BS_TOP | WS_TABSTOP
-    LTEXT "Optional data is off unless you turn it on. It contains no files, documents or network addresses. See libernt.com/legal.", IDC_OPTIONALINFO, 7, 72, 226, 33
-    DEFPUSHBUTTON "OK", IDOK, 129, 128, 50, 14
-    PUSHBUTTON "Cancel", IDCANCEL, 183, 128, 50, 14
+    PUSHBUTTON "設定...", IDC_STAREC, 169, 162, 75, 15
+    PUSHBUTTON "環境變數...", IDC_ENVVAR, 150, 192, 100, 15
 END
 
 IDD_HARDWAREPROFILES DIALOGEX 6, 18, 254, 234
@@ -373,13 +323,6 @@ BEGIN
     IDS_CPLSYSTEMNAME "系統"
     IDS_CPLSYSTEMDESCRIPTION "查看您的電腦系統的訊息並更改各種系統及硬件設定"
     IDS_PERFORMANCEOPTIONS "Performance Options"
-    IDS_MEGABYTE "MB 記憶體"
-    IDS_GIGABYTE "GB 記憶體"
-    IDS_TERABYTE "TB 記憶體"
-    IDS_PETABYTE "PB 記憶體"
-    IDS_MEGAHERTZ "MHz"
-    IDS_GIGAHERTZ "GHz"
-    IDS_UPTIME_FORMAT "%lu 日， %02lu:%02lu:%02lu"
     IDS_VARIABLE "變量"
     IDS_VALUE "值"
     IDS_NO_DUMP "（無）"

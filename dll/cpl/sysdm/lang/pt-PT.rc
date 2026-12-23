@@ -7,31 +7,6 @@
 
 LANGUAGE LANG_PORTUGUESE, SUBLANG_NEUTRAL
 
-IDD_PROPPAGEGENERAL DIALOGEX 0, 0, 256, 218
-STYLE DS_SHELLFONT | WS_CHILD | WS_DISABLED | WS_CAPTION
-CAPTION "Geral"
-FONT 8, "MS Shell Dlg"
-BEGIN
-    CONTROL "", IDC_ROSIMG, "Static", SS_OWNERDRAW, 4, 5, 248, 111
-    LTEXT "Sistema:", IDC_STATIC, 4, 116, 100, 9
-    LTEXT REACTOS_STR_PRODUCT_NAME, IDC_STATIC, 10, 128, 116, 9
-    LTEXT "Versão", IDC_ROSVERSION, 10, 137, 120, 9
-    LTEXT KERNEL_VERSION_REVISION_RC, IDC_ROSREVISION, 10, 146, 118, 9, SS_LEFTNOWORDWRAP
-    LTEXT "Target: Windows 11 (NT 10.0.26100 interface level)", IDC_ROSTARGET, 10, 155, 116, 18
-    LTEXT "Build", IDC_ROSBUILD, 10, 173, 116, 9, SS_LEFTNOWORDWRAP
-    LTEXT "Ultima actualização:", IDC_STATIC, 4, 182, 100, 9
-    LTEXT "", IDC_UPTIME, 10, 191, 116, 9
-    LTEXT "Computador:", IDC_STATIC, 135, 116, 100, 9
-    LTEXT "", IDC_MACHINELINE1, 140, 128, 118, 9
-    LTEXT "", IDC_MACHINELINE2, 140, 137, 118, 9
-    LTEXT "", IDC_MACHINELINE3, 140, 146, 118, 9
-    LTEXT "", IDC_MACHINELINE4, 140, 155, 118, 9
-    LTEXT "", IDC_MACHINELINE5, 140, 164, 118, 9
-    LTEXT "", IDC_MACHINELINE6, 140, 173, 118, 9
-    CONTROL "Visite  <A HREF=""https://libernt.com/"">Orosi Homepage</A>", IDC_ROSHOMEPAGE_LINK, "SysLink", WS_CHILD | WS_VISIBLE | WS_TABSTOP, 10, 200, 159, 10
-    PUSHBUTTON "Ver &licença...", IDC_LICENCE, 170, 198, 78, 15
-END
-
 IDD_PROPPAGEHARDWARE DIALOGEX 0, 0, 256, 218
 STYLE DS_SHELLFONT | WS_CHILD | WS_DISABLED | WS_CAPTION
 CAPTION "Hardware"
@@ -59,39 +34,14 @@ BEGIN
     LTEXT "Tem de ter a sessão iniciada como ""Administrador"" para fazer a maior parte destas configurações.", IDC_STATIC, 12, 5, 236, 17
     GROUPBOX "Desempenho", IDC_STATIC, 6, 28, 244, 50
     LTEXT "As opções de desempenho controlam como as aplicações usam a memória, o que afecta a velocidade do seu computador.", IDC_STATIC, 16, 39, 228, 17
-    PUSHBUTTON "&Definições", IDC_PERFOR, 194, 58, 50, 15
+    PUSHBUTTON "&Definições...", IDC_PERFOR, 169, 58, 75, 15
     GROUPBOX "Perfis de utilizador", IDC_STATIC, 6, 85, 244, 48
     LTEXT "Definições de ambiente de trabalho para o início de sessão", IDC_STATIC, 16, 98, 228, 20
-    PUSHBUTTON "D&efinições", IDC_USERPROFILE, 194, 113, 50, 15
+    PUSHBUTTON "D&efinições...", IDC_USERPROFILE, 169, 113, 75, 15
     GROUPBOX "Arranque e Recuperação", IDC_STATIC, 6, 141, 244, 52
     LTEXT "Informação de arranque, falha do sistema e depuração.", IDC_STATIC, 16, 154, 228, 19
-    PUSHBUTTON "De&finições", IDC_STAREC, 194, 172, 50, 15
-    PUSHBUTTON "Definições do &sistema", IDC_SYSSETTINGS, 6, 202, 80, 15
-    PUSHBUTTON "&Variáveis de ambiente", IDC_ENVVAR, 88, 202, 80, 15
-    PUSHBUTTON "&Relatar erros", IDC_ERRORREPORT, 170, 202, 80, 15
-END
-
-IDD_SYSSETTINGS DIALOGEX 0, 0, 221, 106
-STYLE DS_SHELLFONT | DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU
-CAPTION "Definições do sistema"
-FONT 8, "MS Shell Dlg", 0, 0, 0x1
-BEGIN
-    GROUPBOX "Informações de versão", IDC_STATIC, 6, 3, 210, 73
-    LTEXT "O Orosi é construído como um sistema operativo servidor e responde como tal. Marque esta opção para aplicar isso apenas a aplicações.", IDC_STATIC, 15, 15, 183, 41
-    CONTROL "&Comportamento de estação de trabalho", IDC_REPORTASWORKSTATION, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 16, 57, 190, 10
-    PUSHBUTTON "OK", IDOK, 166, 83, 50, 14
-END
-
-IDD_ERRORREPORTING DIALOGEX 0, 0, 240, 150
-STYLE DS_SHELLFONT | DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU
-CAPTION "Diagnostic Data"
-FONT 8, "MS Shell Dlg", 0, 0, 0x1
-BEGIN
-    LTEXT "Orosi always sends required diagnostic data to the project: the build, the boot result and time, the hardware and crash summaries. This cannot be turned off.", IDC_STATIC, 7, 7, 226, 33
-    AUTOCHECKBOX "Also send &optional diagnostic data (error entries of the system event log)", IDC_SENDOPTIONAL, 7, 46, 226, 20, BS_MULTILINE | BS_TOP | WS_TABSTOP
-    LTEXT "Optional data is off unless you turn it on. It contains no files, documents or network addresses. See libernt.com/legal.", IDC_OPTIONALINFO, 7, 72, 226, 33
-    DEFPUSHBUTTON "OK", IDOK, 129, 128, 50, 14
-    PUSHBUTTON "Cancel", IDCANCEL, 183, 128, 50, 14
+    PUSHBUTTON "De&finições...", IDC_STAREC, 169, 172, 75, 15
+    PUSHBUTTON "&Variáveis de ambiente...", IDC_ENVVAR, 150, 202, 100, 15
 END
 
 IDD_HARDWAREPROFILES DIALOGEX 6, 18, 254, 234
@@ -372,13 +322,6 @@ BEGIN
     IDS_CPLSYSTEMNAME "Sistema"
     IDS_CPLSYSTEMDESCRIPTION "Veja informações sobre o computador e altere várias definições do sistema e hardware."
     IDS_PERFORMANCEOPTIONS "Opções de desempenho"
-    IDS_MEGABYTE "MB de RAM"
-    IDS_GIGABYTE "GB de RAM"
-    IDS_TERABYTE "TB de RAM"
-    IDS_PETABYTE "PB de RAM"
-    IDS_MEGAHERTZ "MHz"
-    IDS_GIGAHERTZ "GHz"
-    IDS_UPTIME_FORMAT "%lu dias, %02lu:%02lu:%02lu"
     IDS_VARIABLE "Variável"
     IDS_VALUE "Valor"
     IDS_NO_DUMP "(Nenhum)"

@@ -52,6 +52,31 @@ ResourceMessageBox(
 }
 
 
+VOID ShowLastWin32Error(HWND hWndOwner)
+{
+    LPTSTR lpMsg;
+    DWORD LastError;
+
+    LastError = GetLastError();
+    if (LastError == ERROR_SUCCESS)
+        return;
+
+    if (!FormatMessage(FORMAT_MESSAGE_ALLOCATE_BUFFER |
+                       FORMAT_MESSAGE_FROM_SYSTEM |
+                       FORMAT_MESSAGE_IGNORE_INSERTS,
+                       NULL,
+                       LastError,
+                       LANG_USER_DEFAULT,
+                       (LPTSTR)&lpMsg,
+                       0, NULL))
+    {
+        return;
+    }
+
+    MessageBox(hWndOwner, lpMsg, NULL, MB_OK | MB_ICONERROR);
+    LocalFree(lpMsg);
+}
+
 static BOOL CALLBACK
 PropSheetAddPage(HPROPSHEETPAGE hpage, LPARAM lParam)
 {
@@ -208,12 +233,11 @@ SystemApplet(HWND hwnd, UINT uMsg, LPARAM wParam, LPARAM lParam)
     psh.phpage = hpsp;
     psh.pfnCallback = PropSheetProc;
 
-    /* sysdm.cpl,,N uses the Windows page numbers: 0 General, 1 Computer Name, 2 Hardware, 3 Advanced,
-     * 4 System Protection, 5 Remote. A page that failed to load (netid.dll) shifts the ones after it, so
+    /* sysdm.cpl,,N uses the Windows page numbers: 1 Computer Name, 2 Hardware, 3 Advanced,
+     * 4 System Protection, 5 Remote; 0 opens the first page. A page that failed to load (netid.dll) shifts the ones after it, so
      * each number is mapped to the index its page really got. */
     for (i = 0; i < _countof(PageIndex); i++)
         PageIndex[i] = -1;
-    ADD_SYSDM_PAGE(0, InitPropSheetPage(&psh, IDD_PROPPAGEGENERAL, GeneralPageProc));
     ADD_SYSDM_PAGE(1, hNetIdDll = AddNetIdPage(&psh));
     ADD_SYSDM_PAGE(2, InitPropSheetPage(&psh, IDD_PROPPAGEHARDWARE, HardwarePageProc));
     ADD_SYSDM_PAGE(3, InitPropSheetPage(&psh, IDD_PROPPAGEADVANCED, AdvancedPageProc));

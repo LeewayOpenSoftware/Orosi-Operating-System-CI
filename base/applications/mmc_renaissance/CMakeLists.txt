@@ -32,7 +32,7 @@ list(REMOVE_ITEM _mr_sources
 # msconfig's About page shows the identity winver shows, from the same source.
 list(APPEND _mr_sources
     ${REACTOS_SOURCE_DIR}/base/applications/winver/src/system.cpp
-    ${REACTOS_SOURCE_DIR}/dll/cpl/sysdm/smbios.c)
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/smbios.c)
 
 add_library(mmc_renaissance_core STATIC ${_mr_sources})
 set_property(TARGET mmc_renaissance_core PROPERTY CXX_STANDARD 20)

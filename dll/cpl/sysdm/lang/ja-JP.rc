@@ -1,30 +1,5 @@
 LANGUAGE LANG_JAPANESE, SUBLANG_DEFAULT
 
-IDD_PROPPAGEGENERAL DIALOGEX 0, 0, 256, 218
-STYLE DS_SHELLFONT | WS_CHILD | WS_DISABLED | WS_CAPTION
-CAPTION "全般"
-FONT 9, "MS UI Gothic"
-BEGIN
-    CONTROL "", IDC_ROSIMG, "Static", SS_OWNERDRAW, 4, 5, 248, 111
-    LTEXT "システム:", IDC_STATIC, 4, 116, 100, 9
-    LTEXT REACTOS_STR_PRODUCT_NAME, IDC_STATIC, 10, 128, 116, 9
-    LTEXT "バージョン", IDC_ROSVERSION, 10, 137, 116, 9
-    LTEXT KERNEL_VERSION_REVISION_RC, IDC_ROSREVISION, 10, 146, 118, 9, SS_LEFTNOWORDWRAP
-    LTEXT "Target: Windows 11 (NT 10.0.26100 interface level)", IDC_ROSTARGET, 10, 155, 116, 18
-    LTEXT "Build", IDC_ROSBUILD, 10, 173, 116, 9, SS_LEFTNOWORDWRAP
-    LTEXT "起動後の経過時間:", IDC_STATIC, 4, 182, 100, 9
-    LTEXT "", IDC_UPTIME, 10, 191, 116, 9
-    LTEXT "マシン:", IDC_STATIC, 124, 116, 100, 9
-    LTEXT "", IDC_MACHINELINE1, 130, 128, 118, 9
-    LTEXT "", IDC_MACHINELINE2, 130, 137, 118, 9
-    LTEXT "", IDC_MACHINELINE3, 130, 146, 118, 9
-    LTEXT "", IDC_MACHINELINE4, 130, 155, 118, 9
-    LTEXT "", IDC_MACHINELINE5, 130, 164, 118, 9
-    LTEXT "", IDC_MACHINELINE6, 130, 173, 118, 9
-    CONTROL "<A HREF=""https://libernt.com/"">Orosi ホームページ</A>へ行く", IDC_ROSHOMEPAGE_LINK, "SysLink", WS_CHILD | WS_VISIBLE | WS_TABSTOP, 10, 200, 150, 10
-    PUSHBUTTON "ライセンスを表示(&L)...", IDC_LICENCE, 170, 198, 78, 15
-END
-
 IDD_PROPPAGEHARDWARE DIALOGEX 0, 0, 256, 218
 STYLE DS_SHELLFONT | WS_CHILD | WS_DISABLED | WS_CAPTION
 CAPTION "ハードウェア"
@@ -52,39 +27,14 @@ BEGIN
     LTEXT "以下のほとんどの設定を変更するには Administrator 権限が必要です。", IDC_STATIC, 12, 5, 236, 8
     GROUPBOX "パフォーマンス", IDC_STATIC, 6, 18, 244, 50
     LTEXT "パフォーマンス オプションはアプリケーションのメモリの使用方法を制御します。この設定は コンピューターの動作速度に影響します。", IDC_STATIC, 16, 29, 228, 17
-    PUSHBUTTON "設定", IDC_PERFOR, 194, 48, 50, 15
+    PUSHBUTTON "設定...", IDC_PERFOR, 169, 48, 75, 15
     GROUPBOX "ユーザー プロファイル", IDC_STATIC, 6, 75, 244, 48
     LTEXT "ログオンに関連したデスクトップ設定", IDC_STATIC, 16, 88, 228, 20
-    PUSHBUTTON "設定", IDC_USERPROFILE, 194, 103, 50, 15
+    PUSHBUTTON "設定...", IDC_USERPROFILE, 169, 103, 75, 15
     GROUPBOX "起動と回復", IDC_STATIC, 6, 131, 244, 52
     LTEXT "起動と回復オプションではコンピューターの起動方法と、コンピューターが停止するエラーが発生した場合、どう処理するかを設定します。", IDC_STATIC, 16, 144, 228, 19
-    PUSHBUTTON "設定", IDC_STAREC, 194, 162, 50, 15
-    PUSHBUTTON "システムの設定", IDC_SYSSETTINGS, 6, 192, 80, 15
-    PUSHBUTTON "環境変数", IDC_ENVVAR, 88, 192, 80, 15
-    PUSHBUTTON "エラー報告", IDC_ERRORREPORT, 170, 192, 80, 15
-END
-
-IDD_SYSSETTINGS DIALOGEX 0, 0, 221, 106
-STYLE DS_SHELLFONT | DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU
-CAPTION "システムの設定"
-FONT 9, "MS UI Gothic", 0, 0, 0x1
-BEGIN
-    GROUPBOX "バージョン情報", IDC_STATIC, 6, 3, 210, 73
-    LTEXT "Orosi はサーバー OS としてビルドされているため、サーバーとしてふるまいます。これを変更するにはこのボックスにチェックしてください。ただしアプリケーションに対してのみ有効です。", IDC_STATIC, 15, 15, 198, 41
-    CONTROL "ワークステーションとしてふるまう", IDC_REPORTASWORKSTATION, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 16, 57, 190, 10
-    PUSHBUTTON "OK", IDOK, 166, 83, 50, 14
-END
-
-IDD_ERRORREPORTING DIALOGEX 0, 0, 240, 150
-STYLE DS_SHELLFONT | DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU
-CAPTION "診断データ"
-FONT 8, "MS Shell Dlg", 0, 0, 0x1
-BEGIN
-    LTEXT "Orosi は、必須の診断データ (ビルド、起動の結果と時間、ハードウェアとクラッシュの概要) を常にプロジェクトに送信します。これは無効にできません。", IDC_STATIC, 7, 7, 226, 33
-    AUTOCHECKBOX "オプションの診断データ (システム イベント ログのエラー エントリ) も送信する(&O)", IDC_SENDOPTIONAL, 7, 46, 226, 20, BS_MULTILINE | BS_TOP | WS_TABSTOP
-    LTEXT "オプションのデータは、オンにしない限り送信されません。ファイル、ドキュメント、ネットワーク アドレスは含まれません。詳しくは libernt.com/legal をご覧ください。", IDC_OPTIONALINFO, 7, 72, 226, 33
-    DEFPUSHBUTTON "OK", IDOK, 129, 128, 50, 14
-    PUSHBUTTON "キャンセル", IDCANCEL, 183, 128, 50, 14
+    PUSHBUTTON "設定...", IDC_STAREC, 169, 162, 75, 15
+    PUSHBUTTON "環境変数...", IDC_ENVVAR, 150, 192, 100, 15
 END
 
 IDD_HARDWAREPROFILES DIALOGEX 6, 18, 254, 234
@@ -365,13 +315,6 @@ BEGIN
     IDS_CPLSYSTEMNAME "システム"
     IDS_CPLSYSTEMDESCRIPTION "コンピューターのさまざまなシステムおよびハードウェアの設定を変更するには情報をご覧ください。"
     IDS_PERFORMANCEOPTIONS "パフォーマンス オプション"
-    IDS_MEGABYTE "MB RAM"
-    IDS_GIGABYTE "GB RAM"
-    IDS_TERABYTE "TB RAM"
-    IDS_PETABYTE "PB RAM"
-    IDS_MEGAHERTZ "MHz"
-    IDS_GIGAHERTZ "GHz"
-    IDS_UPTIME_FORMAT "%lu 日間、%02lu時間%02lu分%02lu秒"
     IDS_VARIABLE "可変"
     IDS_VALUE "値"
     IDS_NO_DUMP "(なし)"

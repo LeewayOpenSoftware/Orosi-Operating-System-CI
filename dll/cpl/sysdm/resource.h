@@ -11,18 +11,10 @@
 #define IDI_DOWN      2501
 #define IDI_ADDHW     2502
 
-#define IDB_ROSBMP 55
-#define IDB_ROSMASK 56
-
 #define IDS_PERFORMANCEOPTIONS 35
 
 #define IDS_CPLSYSTEMNAME        60
 #define IDS_CPLSYSTEMDESCRIPTION 61
-
-#define IDS_MEGABYTE 62
-#define IDS_GIGABYTE 63
-#define IDS_TERABYTE 64
-#define IDS_PETABYTE 65
 
 #define IDS_VARIABLE    66
 #define IDS_VALUE       67
@@ -61,31 +53,9 @@
 #define IDS_HWPROFILE_PROFILE              123
 #define IDS_HWPROFILE_WARNING              124
 
-#define IDS_MEGAHERTZ 130
-#define IDS_GIGAHERTZ 131
-
-#define IDS_UPTIME_FORMAT 140
-
 #define IDS_ENVIRONMENT_WARNING            150
 #define IDS_ENVIRONMENT_WARNING_TITLE      151
 #define IDS_FILE_BROWSE_FILTER             152
-
-/* Propsheet - general */
-#define IDD_PROPPAGEGENERAL  100
-#define IDC_MACHINELINE1     101
-#define IDC_MACHINELINE2     102
-#define IDC_MACHINELINE3     103
-#define IDC_MACHINELINE4     104
-#define IDC_MACHINELINE5     105
-#define IDC_MACHINELINE6     106
-#define IDC_LICENCE          107
-#define IDC_ROSIMG           108
-#define IDC_ROSHOMEPAGE_LINK 109
-#define IDC_ROSVERSION       110
-#define IDC_UPTIME           111
-#define IDC_ROSTARGET        117
-#define IDC_ROSBUILD         118
-#define IDC_ROSREVISION      119
 
 /* Propsheet - hardware */
 #define IDD_PROPPAGEHARDWARE        300
@@ -96,20 +66,10 @@
 
 /* Propsheet - advanced */
 #define IDD_PROPPAGEADVANCED 400
-#define IDC_SYSSETTINGS      401
 #define IDC_ENVVAR           402
 #define IDC_STAREC           403
 #define IDC_PERFOR           404
 #define IDC_USERPROFILE      405
-#define IDC_ERRORREPORT      406
-
-#define IDD_ERRORREPORTING   1600
-#define IDC_SENDOPTIONAL     1601
-#define IDC_OPTIONALINFO     1602
-
-/* System settings */
-#define IDD_SYSSETTINGS         800
-#define IDC_REPORTASWORKSTATION 801
 
 /* User profiles */
 #define IDD_USERPROFILE        500
@@ -131,7 +91,6 @@
 #define IDC_USERPROFILE_COPY_BROWSE  532
 #define IDC_USERPROFILE_COPY_USER    533
 #define IDC_USERPROFILE_COPY_CHANGE  534
-
 
 /* Environment variables */
 #define IDD_ENVIRONMENT_VARIABLES  600
@@ -245,8 +204,6 @@
 #define IDC_LICENCEEDIT      1501
 #define RC_LICENSE           1502
 #define RTDATA               1503
-
-#define IDS_DEVS 2000
 
 /* System Protection page */
 #define IDD_PROPPAGEPROTECTION  1700

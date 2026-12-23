@@ -1,19 +1,14 @@
 
 spec2def(sysdm.cpl sysdm.spec)
 
-include_directories(
-    ${REACTOS_SOURCE_DIR}/sdk/lib/udmihelp)
-
 list(APPEND SOURCE
     advanced.c
     environment.c
-    general.c
     hardprof.c
     hardware.c
     licence.c
     performance.c
     protection.c
-    smbios.c
     startrec.c
     sysdm.c
     userprofile.c
@@ -31,7 +26,7 @@ add_library(sysdm MODULE
     ${CMAKE_CURRENT_BINARY_DIR}/sysdm.def)
 
 set_module_type(sysdm cpl UNICODE)
-target_link_libraries(sysdm udmihelp libservicing uuid)
-add_importlibs(sysdm advapi32 wintrust crypt32 setupapi user32 gdi32 comctl32 comdlg32 msimg32 shell32 shlwapi ole32 powrprof msvcrt kernel32 ntdll)
+target_link_libraries(sysdm libservicing uuid)
+add_importlibs(sysdm advapi32 wintrust crypt32 setupapi user32 gdi32 comctl32 comdlg32 shell32 shlwapi ole32 msvcrt kernel32 ntdll)
 add_pch(sysdm precomp.h SOURCE)
 add_cd_file(TARGET sysdm DESTINATION reactos/system32 FOR all)
