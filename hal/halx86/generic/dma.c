@@ -1325,10 +1325,12 @@ typedef struct _SCATTER_GATHER_CONTEXT {
 	ULONG MapRegisterCount;
 	BOOLEAN WriteToDevice;
 	WAIT_CONTEXT_BLOCK Wcb;
+	PSCATTER_GATHER_LIST List;
 } SCATTER_GATHER_CONTEXT, *PSCATTER_GATHER_CONTEXT;
 
 // FIXME: This value needs to be calculated at runtime
 #define MAX_SG_ELEMENTS 0x30
+#define SG_LIST_OFFSET ALIGN_UP_BY(sizeof(SCATTER_GATHER_CONTEXT), MEMORY_ALLOCATION_ALIGNMENT)
 
 IO_ALLOCATION_ACTION
 NTAPI
@@ -1339,8 +1341,8 @@ HalpScatterGatherAdapterControl(IN PDEVICE_OBJECT DeviceObject,
 {
 	PSCATTER_GATHER_CONTEXT AdapterControlContext = Context;
 	PADAPTER_OBJECT AdapterObject = AdapterControlContext->AdapterObject;
-	PSCATTER_GATHER_LIST ScatterGatherList;
-	PSCATTER_GATHER_ELEMENT TempElements;
+	PSCATTER_GATHER_LIST ScatterGatherList = AdapterControlContext->List;
+	PSCATTER_GATHER_ELEMENT Elements = ScatterGatherList->Elements;
 	ULONG ElementCount = 0, RemainingLength = AdapterControlContext->Length;
 	PUCHAR CurrentVa = AdapterControlContext->CurrentVa;
     ULONG Est_SG_Elements = max(AdapterControlContext->MapRegisterCount, 1);
@@ -1348,36 +1350,25 @@ HalpScatterGatherAdapterControl(IN PDEVICE_OBJECT DeviceObject,
 	/* Store the map register base for later in HalPutScatterGatherList */
 	AdapterControlContext->MapRegisterBase = MapRegisterBase;
 
-    // FIXME: HACK Allocate TempElements from pool to minimize stack usage.
-    // A more efficient algorithm should be found to avoid allocations during S/G I/O operations.
-    TempElements = ExAllocatePoolUninitialized(NonPagedPool,
-                                               sizeof(*TempElements) * Est_SG_Elements,
-                                               TAG_DMA);
-    if (!TempElements)
-	{
-		DPRINT1("Scatter/gather list construction failed!\n");
-		return DeallocateObject;
-	}
-
 	while (RemainingLength > 0 && ElementCount < Est_SG_Elements)
 	{
-	    TempElements[ElementCount].Length = RemainingLength;
-		TempElements[ElementCount].Reserved = 0;
-	    TempElements[ElementCount].Address = IoMapTransfer(AdapterObject,
-		                                                   AdapterControlContext->Mdl,
+	    Elements[ElementCount].Length = RemainingLength;
+		Elements[ElementCount].Reserved = 0;
+	    Elements[ElementCount].Address = IoMapTransfer(AdapterObject,
+		                                               AdapterControlContext->Mdl,
 														   MapRegisterBase,
 														   CurrentVa + (AdapterControlContext->Length - RemainingLength),
-														   &TempElements[ElementCount].Length,
+														   &Elements[ElementCount].Length,
 														   AdapterControlContext->WriteToDevice);
-		if (TempElements[ElementCount].Length == 0)
+		if (Elements[ElementCount].Length == 0)
 			break;
 
 		DPRINT("Allocated one S/G element: 0x%I64u with length: 0x%x\n",
-		        TempElements[ElementCount].Address.QuadPart,
-				TempElements[ElementCount].Length);
+		        Elements[ElementCount].Address.QuadPart,
+				Elements[ElementCount].Length);
 
-		ASSERT(TempElements[ElementCount].Length <= RemainingLength);
-		RemainingLength -= TempElements[ElementCount].Length;
+		ASSERT(Elements[ElementCount].Length <= RemainingLength);
+		RemainingLength -= Elements[ElementCount].Length;
 		ElementCount++;
 	}
 
@@ -1387,22 +1378,11 @@ HalpScatterGatherAdapterControl(IN PDEVICE_OBJECT DeviceObject,
 	if (RemainingLength > 0)
 	{
 		DPRINT1("Scatter/gather list construction failed!\n");
-        ExFreePoolWithTag(TempElements, TAG_DMA);
 		return DeallocateObject;
 	}
 
-	ScatterGatherList = ExAllocatePoolWithTag(NonPagedPool,
-	                                          sizeof(SCATTER_GATHER_LIST) + sizeof(SCATTER_GATHER_ELEMENT) * ElementCount,
-											  TAG_DMA);
-	ASSERT(ScatterGatherList);
-
 	ScatterGatherList->NumberOfElements = ElementCount;
 	ScatterGatherList->Reserved = (ULONG_PTR)AdapterControlContext;
-	RtlCopyMemory(ScatterGatherList->Elements,
-	              TempElements,
-				  sizeof(SCATTER_GATHER_ELEMENT) * ElementCount);
-
-    ExFreePoolWithTag(TempElements, TAG_DMA);
 
 	DPRINT("Initiating S/G DMA with %d element(s)\n", ElementCount);
 
@@ -1564,9 +1544,7 @@ HalpFindMapRegisterEntryForLogicalAddress(
 					   AdapterControlContext->MapRegisterCount);
 
 
-	ExFreePoolWithTag(ScatterGather, TAG_DMA);
-
-    /* If this is our buffer, release it */
+    /* The list is part of the context buffer. If this is our buffer, release it */
     if (!AdapterControlContext->UsingUserBuffer)
         ExFreePoolWithTag(AdapterControlContext, TAG_DMA);
 
@@ -1629,10 +1607,10 @@ HalCalculateScatterGatherListSize(
             (ULONG)ADDRESS_AND_SIZE_TO_SPAN_PAGES(CurrentVa, Length);
     }
 
-    /* The caller-provided list buffer only ever holds our bookkeeping
-     * context; the SCATTER_GATHER_LIST itself is built from pool by
-     * HalpScatterGatherAdapterControl. */
-    *ScatterGatherListSize = sizeof(SCATTER_GATHER_CONTEXT);
+    /* One buffer holds the context and the list, so nothing is allocated
+     * once the adapter channel was granted. */
+    *ScatterGatherListSize = SG_LIST_OFFSET + FIELD_OFFSET(SCATTER_GATHER_LIST, Elements) +
+                             max(NumberOfMapRegisters, 1) * sizeof(SCATTER_GATHER_ELEMENT);
     if (pNumberOfMapRegisters) *pNumberOfMapRegisters = NumberOfMapRegisters;
 
     return STATUS_SUCCESS;
@@ -1731,6 +1709,7 @@ HalBuildScatterGatherList(
         ScatterGatherContext->AdapterListControlRoutine = ExecutionRoutine;
         ScatterGatherContext->AdapterListControlContext = Context;
         ScatterGatherContext->WriteToDevice = WriteToDevice;
+        ScatterGatherContext->List = (PSCATTER_GATHER_LIST)((PUCHAR)ScatterGatherBuffer + SG_LIST_OFFSET);
 
         ScatterGatherContext->Wcb.DeviceObject = DeviceObject;
         ScatterGatherContext->Wcb.DeviceContext = (PVOID)ScatterGatherContext;
