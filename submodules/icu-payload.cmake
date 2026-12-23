@@ -1,9 +1,11 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # SPDX-FileCopyrightText: 2026 Ahmed ARIF
 #
-# Full ICU icu.dll of a LiberNT release. The image keeps the stub icu.dll; the
-# second stage installs libernt-icu-<release>-<arch>.msi over it. The build
-# only catalogs the payload icu.dll so code integrity accepts the installed one.
+# Full ICU icu.dll of a LiberNT release. When the pinned payload is verified the
+# image ships it (ICU_PAYLOAD_DLL, ICU_PAYLOAD_LICENSE) in place of the stub, as
+# Windows ships icu.dll; without it the stub stays and the second stage installs
+# libernt-icu-<release>-<arch>.msi over it. The payload icu.dll is cataloged so
+# code integrity accepts it either way.
 # sdk/tools/icu_payload.py builds the payload.
 
 set(ICU_PAYLOAD_RELEASE "72.1-1")
@@ -75,3 +77,5 @@ if(_payload_dll_want)
     endif()
 endif()
 set_property(GLOBAL APPEND PROPERTY CI_SYSTEM_FILES "${_payload_extract}/system32/icu.dll")
+set(ICU_PAYLOAD_DLL "${_payload_extract}/system32/icu.dll")
+set(ICU_PAYLOAD_LICENSE "${_payload_extract}/licenses/ICU-LICENSE")
