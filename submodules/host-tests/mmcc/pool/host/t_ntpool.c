@@ -162,6 +162,25 @@ int main(void)
         ExFreePoolWithTag(Block, TAG_TEST);
         CHECK(TestProcess.References == 0 && TestProcess.Quota[0] == 0);
     }
+    {
+        static PVOID Blocks[ARENA_BYTES / PAGE_SIZE];
+        ULONG Count = 0;
+        PVOID Block;
+
+        while (Count < RTL_NUMBER_OF(Blocks) &&
+               (Block = ExAllocatePoolWithTag(NonPagedPoolExecute, PAGE_SIZE, TAG_TEST)) != NULL)
+            Blocks[Count++] = Block;
+        CHECK(Count != 0 && Count < RTL_NUMBER_OF(Blocks));
+        while (Count != 0)
+            ExFreePoolWithTag(Blocks[--Count], TAG_TEST);
+
+        /* The other heap can still grow after the executable heap was full. */
+        while (Count < 12 && (Block = ExAllocatePoolWithTag(NonPagedPoolNx, POOL_UNIT_SIZE, TAG_TEST)) != NULL)
+            Blocks[Count++] = Block;
+        CHECK(Count == 12);
+        while (Count != 0)
+            ExFreePoolWithTag(Blocks[--Count], TAG_TEST);
+    }
     free(Protection);
     free(Arena);
     printf("NT pool: %u checks, %u failures\n", Checks, Failures);
