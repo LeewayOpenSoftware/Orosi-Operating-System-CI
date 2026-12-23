@@ -29,29 +29,36 @@ list(REMOVE_ITEM _mr_sources
     ${CMAKE_CURRENT_SOURCE_DIR}/src/main.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/window.cpp)
 
+# msconfig's About page shows the identity winver shows, from the same source.
+list(APPEND _mr_sources
+    ${REACTOS_SOURCE_DIR}/base/applications/winver/src/system.cpp
+    ${REACTOS_SOURCE_DIR}/dll/cpl/sysdm/smbios.c)
+
 add_library(mmc_renaissance_core STATIC ${_mr_sources})
 set_property(TARGET mmc_renaissance_core PROPERTY CXX_STANDARD 20)
 set_property(TARGET mmc_renaissance_core PROPERTY CXX_STANDARD_REQUIRED ON)
 set_target_cpp_properties(mmc_renaissance_core WITH_EXCEPTIONS WITH_RTTI)
 target_compile_definitions(mmc_renaissance_core PUBLIC UNICODE _UNICODE NOMINMAX)
+target_compile_definitions(mmc_renaissance_core PRIVATE OROSI_IN_TREE)
 target_include_directories(mmc_renaissance_core PUBLIC src ${_mr_mirror}/anchor)
+target_include_directories(mmc_renaissance_core PRIVATE ${REACTOS_SOURCE_DIR}/sdk/lib/udmihelp)
 # The delivery is compiled as handed over; its one -Werror finding (settings.cpp:18) goes back to Codex.
 if(NOT MSVC)
     target_compile_options(mmc_renaissance_core PRIVATE -Wno-misleading-indentation)
 endif()
-target_link_libraries(mmc_renaissance_core cppstl17 cpprt atl_classes comsupp uuid bcdstore)
+target_link_libraries(mmc_renaissance_core cppstl17 cpprt atl_classes comsupp uuid bcdstore udmihelp)
 add_dependencies(mmc_renaissance_core psdk)
 
 function(add_mmc_renaissance_program _target _console)
     add_executable(${_target} ${ARGN})
     set_property(TARGET ${_target} PROPERTY CXX_STANDARD 20)
     set_target_cpp_properties(${_target} WITH_EXCEPTIONS WITH_RTTI)
-    target_include_directories(${_target} PRIVATE resources src ${_mr_mirror}/anchor)
+    target_include_directories(${_target} PRIVATE resources src ${_mr_mirror}/anchor ${REACTOS_SOURCE_DIR}/base/applications/winver/resources)
     set_module_type(${_target} ${_console} UNICODE)
     target_link_libraries(${_target} mmc_renaissance_core cppstl17 cpprt uuid)
     add_importlibs(${_target} cfgmgr32 cryptui comctl32 comdlg32 xmllite shell32 ole32 oleaut32
                    advapi32 samlib setupapi netapi32 crypt32 wevtapi shlwapi user32 gdi32 dwmapi uxtheme
-                   oleacc pdh version ws2_32 iphlpapi winspool mpr ucrtbase kernel32 ntdll)
+                   oleacc pdh powrprof version ws2_32 iphlpapi winspool mpr ucrtbase kernel32 ntdll)
 endfunction()
 
 # One build per Windows execution level of the entry points it ships as (see the install below).

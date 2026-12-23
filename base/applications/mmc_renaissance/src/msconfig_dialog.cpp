@@ -1,5 +1,5 @@
-// Orosi: System Configuration (msconfig.exe) as on Windows 11: General, Boot, Services, Startup, Tools.
-#include "console.hpp"
+// Orosi: System Configuration (msconfig.exe) as on Windows 11: General, Boot, Services, Startup, Tools; plus the Orosi pages of msconfig_pages.cpp.
+#include "msconfig_pages.hpp"
 #include <commctrl.h>
 #include <shellapi.h>
 #include <filesystem>
@@ -11,6 +11,8 @@ namespace {
 constexpr wchar_t State[]=L"SOFTWARE\\Microsoft\\Shared Tools\\MSConfig";
 struct Svc{SC_HANDLE h;~Svc(){if(h)CloseServiceHandle(h);}};
 struct Key{HKEY h{};~Key(){if(h)RegCloseKey(h);}};
+void need(bool ok,UINT what){if(!ok){DWORD e=GetLastError();throw Failure{msconfigText(what),e,false};}}
+Text filled(UINT id,const Text& value){Text t=msconfigText(id);auto at=t.find(L"%s");return at==Text::npos?t:t.replace(at,2,value);}
 
 // Services the diagnostic startup keeps running (the core platform, as Windows keeps its basic set).
 bool essential(const Text& n){
@@ -23,14 +25,14 @@ DWORD startType(SC_HANDLE scm,const Text& name){
     std::vector<BYTE> b(n);if(!QueryServiceConfigW(s.h,reinterpret_cast<QUERY_SERVICE_CONFIGW*>(b.data()),n,&n))return DWORD(-1);return reinterpret_cast<QUERY_SERVICE_CONFIGW*>(b.data())->dwStartType;
 }
 void setStart(SC_HANDLE scm,const Text& name,DWORD type){
-    Svc s{OpenServiceW(scm,name.c_str(),SERVICE_CHANGE_CONFIG)};wincheck(s.h!=nullptr,L"Open service for configuration");
-    wincheck(ChangeServiceConfigW(s.h,SERVICE_NO_CHANGE,type,SERVICE_NO_CHANGE,nullptr,nullptr,nullptr,nullptr,nullptr,nullptr,nullptr)!=FALSE,L"Change service startup type");
+    Svc s{OpenServiceW(scm,name.c_str(),SERVICE_CHANGE_CONFIG)};need(s.h!=nullptr,IDS_MSCONFIG_FAIL_SERVICE_OPEN);
+    need(ChangeServiceConfigW(s.h,SERVICE_NO_CHANGE,type,SERVICE_NO_CHANGE,nullptr,nullptr,nullptr,nullptr,nullptr,nullptr,nullptr)!=FALSE,IDS_MSCONFIG_FAIL_SERVICE_START);
 }
 Text today(){SYSTEMTIME t{};GetLocalTime(&t);wchar_t d[64]{};GetDateFormatEx(LOCALE_NAME_USER_DEFAULT,DATE_SHORTDATE,&t,nullptr,d,64,nullptr);return d;}
 // msconfig records the startup type it replaced, so Normal startup (or re-checking the service) restores it.
 void disableService(SC_HANDLE scm,const Text& name){
     DWORD original=startType(scm,name);if(original==DWORD(-1)||original==SERVICE_DISABLED)return;
-    Key k;wincheck(RegCreateKeyExW(HKEY_LOCAL_MACHINE,(Text(State)+L"\\services").c_str(),0,nullptr,0,KEY_SET_VALUE,nullptr,&k.h,nullptr)==ERROR_SUCCESS,L"Record service state");
+    Key k;need(RegCreateKeyExW(HKEY_LOCAL_MACHINE,(Text(State)+L"\\services").c_str(),0,nullptr,0,KEY_SET_VALUE,nullptr,&k.h,nullptr)==ERROR_SUCCESS,IDS_MSCONFIG_FAIL_SERVICE_RECORD);
     RegSetValueExW(k.h,name.c_str(),0,REG_DWORD,reinterpret_cast<const BYTE*>(&original),sizeof(original));
     Key d;if(RegCreateKeyExW(HKEY_LOCAL_MACHINE,(Text(State)+L"\\servicesdate").c_str(),0,nullptr,0,KEY_SET_VALUE,nullptr,&d.h,nullptr)==ERROR_SUCCESS){auto s=today();RegSetValueExW(d.h,name.c_str(),0,REG_SZ,reinterpret_cast<const BYTE*>(s.c_str()),DWORD((s.size()+1)*sizeof(wchar_t)));}
     setStart(scm,name,SERVICE_DISABLED);
@@ -69,9 +71,9 @@ void fitColumns(HWND list,std::initializer_list<int> shares){
     RECT r{};GetClientRect(list,&r);int total=0,used=0,i=0;for(int s:shares)total+=s;
     for(int s:shares){int w=i+1==int(shares.size())?r.right-used:MulDiv(r.right,s,total);ListView_SetColumnWidth(list,i++,w);used+=w;}
 }
-void report(HWND h,const Failure& f){MessageBoxW(h,describe(f).c_str(),L"System Configuration",MB_ICONERROR);}
+void report(HWND h,const Failure& f){MessageBoxW(h,describe(f).c_str(),msconfigText(IDS_MSCONFIG_CAPTION).c_str(),MB_ICONERROR);}
 // Elevated launches name the System32 file itself: no ShellExecute, so no App Paths or association lookup in HKCU.
-void launchSystemTool(HWND h,const wchar_t* program,const wchar_t* args){DWORD e=startSystemTool(program,args);if(e)report(h,Failure{L"Start "+Text(program),e,false});}
+void launchSystemTool(HWND h,const wchar_t* program,const wchar_t* args){DWORD e=startSystemTool(program,args);if(e)report(h,Failure{filled(IDS_MSCONFIG_FAIL_START,program),e,false});}
 
 INT_PTR CALLBACK generalPage(HWND h,UINT m,WPARAM w,LPARAM l){
     if(m==WM_INITDIALOG){bindSheet(h,l);DWORD mode=stateValue(L"StartupMode",0);
@@ -94,7 +96,7 @@ struct Store{PBCD_STORE p=nullptr;~Store(){if(p)BcdCloseStore(p);}};
 bool bcdBool(PBCD_STORE s,const GUID& id,ULONG e){BCD_VALUE v{};bool on=BcdGetElement(s,&id,e,&v)==ERROR_SUCCESS&&v.Format==BCD_FORMAT_BOOLEAN&&v.Boolean;BcdFreeValue(&v);return on;}
 bool bcdInteger(PBCD_STORE s,const GUID& id,ULONG e,ULONGLONG& out){BCD_VALUE v{};bool ok=BcdGetElement(s,&id,e,&v)==ERROR_SUCCESS&&v.Format==BCD_FORMAT_INTEGER;if(ok)out=v.Integer;BcdFreeValue(&v);return ok;}
 bool bcdObject(PBCD_STORE s,const GUID& id,ULONG e,GUID& out){BCD_VALUE v{};bool ok=BcdGetElement(s,&id,e,&v)==ERROR_SUCCESS&&v.String&&BcdStringToGuid(v.String,&out);BcdFreeValue(&v);return ok;}
-void openSystemStore(Store& s,GUID& bootmgr){DWORD e=BcdOpenSystemStore(&s.p);if(e!=ERROR_SUCCESS){s.p=nullptr;throw Failure{L"Open the system boot store",e,false};}BcdResolveId(s.p,BCD_ALIAS_BOOTMGR,&bootmgr);}
+void openSystemStore(Store& s,GUID& bootmgr){DWORD e=BcdOpenSystemStore(&s.p);if(e!=ERROR_SUCCESS){s.p=nullptr;throw Failure{msconfigText(IDS_MSCONFIG_FAIL_STORE_OPEN),e,false};}BcdResolveId(s.p,BCD_ALIAS_BOOTMGR,&bootmgr);}
 DWORD writeBool(PBCD_STORE s,const GUID& id,ULONG e,bool on){if(on==bcdBool(s,id,e))return ERROR_SUCCESS;
     if(!on){DWORD r=BcdDeleteElement(s,&id,e);return r==ERROR_NOT_FOUND?ERROR_SUCCESS:r;}BCD_VALUE v{};v.Format=BCD_FORMAT_BOOLEAN;v.Boolean=TRUE;return BcdSetElement(s,&id,e,&v);}
 }
@@ -116,7 +118,7 @@ BootConfig readBootConfig(){
     return c;
 }
 bool writeBootConfig(const BootConfig& c){
-    if(c.timeout>999)throw Failure{L"The timeout must be between 0 and 999 seconds",ERROR_INVALID_PARAMETER,false};
+    if(c.timeout>999)throw Failure{msconfigText(IDS_MSCONFIG_TIMEOUT_RANGE),ERROR_INVALID_PARAMETER,false};
     Store s;GUID bootmgr{};openSystemStore(s,bootmgr);DWORD e=ERROR_SUCCESS;bool any=false;ULONGLONG oldTimeout=30;bcdInteger(s.p,bootmgr,BCDE_BOOTMGR_TIMEOUT,oldTimeout);
     if(c.timeout!=oldTimeout){BCD_VALUE v{};v.Format=BCD_FORMAT_INTEGER;v.Integer=c.timeout;e=BcdSetElement(s.p,&bootmgr,BCDE_BOOTMGR_TIMEOUT,&v);any=true;}
     GUID oldDefault{};bcdObject(s.p,bootmgr,BCDE_BOOTMGR_DEFAULT,oldDefault);
@@ -137,14 +139,14 @@ bool writeBootConfig(const BootConfig& c){
             if(old!=b.usbTarget){any=true;if(b.usbTarget.empty()){e=BcdDeleteElement(s.p,&b.id,BCDE_LIBRARY_DEBUGGER_USBTARGET);if(e==ERROR_NOT_FOUND)e=ERROR_SUCCESS;}
                 else{BCD_VALUE v{};v.Format=BCD_FORMAT_STRING;v.String=const_cast<PWSTR>(b.usbTarget.c_str());v.Length=ULONG(b.usbTarget.size()+1);e=BcdSetElement(s.p,&b.id,BCDE_LIBRARY_DEBUGGER_USBTARGET,&v);}}}}
     if(!e&&any)e=BcdFlushStore(s.p);
-    if(e)throw Failure{L"Write the boot configuration",e,false};return any;
+    if(e)throw Failure{msconfigText(IDS_MSCONFIG_FAIL_STORE_WRITE),e,false};return any;
 }
 namespace {
 struct BootPage{BootConfig cfg;Text error;bool loaded=false,filling=false;};
 void fillBoot(HWND h,BootPage& p,int select=-1){
     SendDlgItemMessageW(h,2101,LB_RESETCONTENT,0,0);auto& c=p.cfg;
     for(size_t i=0;i<c.entries.size();++i){auto& b=c.entries[i];bool cur=c.haveCurrent&&IsEqualGUID(b.id,c.current),def=IsEqualGUID(b.id,c.def)!=FALSE;
-        Text label=b.description+(cur?L" (Current OS)":L"")+(def?(cur?L"; Default OS":L" : Default OS"):L"");SendDlgItemMessageW(h,2101,LB_ADDSTRING,0,reinterpret_cast<LPARAM>(label.c_str()));
+        Text label=b.description+(cur?L" ("+msconfigText(IDS_MSCONFIG_CURRENT_OS)+L")":L"")+(def?(cur?L"; ":L" : ")+msconfigText(IDS_MSCONFIG_DEFAULT_OS):L"");SendDlgItemMessageW(h,2101,LB_ADDSTRING,0,reinterpret_cast<LPARAM>(label.c_str()));
         if(select<0&&(cur||def))select=int(i);}
     SendDlgItemMessageW(h,2101,LB_SETCURSEL,select<0?0:select,0);p.filling=true;SetDlgItemInt(h,2103,UINT(c.timeout),FALSE);p.filling=false;
 }
@@ -192,7 +194,7 @@ INT_PTR CALLBACK bootPage(HWND h,UINT m,WPARAM w,LPARAM l){
     auto page=reinterpret_cast<BootPage*>(GetPropW(h,L"OrosiBoot"));
     if(m==WM_INITDIALOG){bindSheet(h,l);page=new BootPage;SetPropW(h,L"OrosiBoot",page);
         try{page->cfg=readBootConfig();page->loaded=true;}catch(const Failure& f){page->error=describe(f);}
-        if(!page->loaded){MessageBoxW(h,page->error.c_str(),L"System Configuration",MB_ICONWARNING);for(int id=2101;id<=2116;++id)EnableWindow(GetDlgItem(h,id),FALSE);return TRUE;}
+        if(!page->loaded){MessageBoxW(h,page->error.c_str(),msconfigText(IDS_MSCONFIG_CAPTION).c_str(),MB_ICONWARNING);for(int id=2101;id<=2116;++id)EnableWindow(GetDlgItem(h,id),FALSE);return TRUE;}
         CheckDlgButton(h,2116,stateValue(L"BootPermanent",0)?BST_CHECKED:BST_UNCHECKED);fillBoot(h,*page);showBootEntry(h,*page);return TRUE;}
     if(m==WM_DESTROY){delete page;RemovePropW(h,L"OrosiBoot");return FALSE;}
     if(!page||!page->loaded)return FALSE;
@@ -203,16 +205,16 @@ INT_PTR CALLBACK bootPage(HWND h,UINT m,WPARAM w,LPARAM l){
         if((id>=2104&&id<=2111)||id==2115){readBootControls(h,*page);changed(h);}
         if(id==2116&&HIWORD(w)==BN_CLICKED){changed(h);return TRUE;}
         if(id==2113){if(auto b=bootSelected(h,*page)){BootEntryConfig copy=*b;if(DialogBoxParamW(GetModuleHandleW(nullptr),MAKEINTRESOURCEW(25),h,advancedProc,reinterpret_cast<LPARAM>(&copy))==IDOK){*b=copy;changed(h);}}return TRUE;}
-        if(id==2114){if(auto b=bootSelected(h,*page)){if(MessageBoxW(h,(L"Delete the boot entry \""+b->description+L"\"? The operating system it starts is not removed.").c_str(),L"System Configuration",MB_YESNO|MB_ICONWARNING|MB_DEFBUTTON2)==IDYES){
-                try{Store s;GUID bootmgr{};openSystemStore(s,bootmgr);DWORD e=BcdDeleteObject(s.p,&b->id);if(!e)e=BcdFlushStore(s.p);if(e)throw Failure{L"Delete the boot entry",e,false};
+        if(id==2114){if(auto b=bootSelected(h,*page)){if(MessageBoxW(h,filled(IDS_MSCONFIG_DELETE_BOOT,b->description).c_str(),msconfigText(IDS_MSCONFIG_CAPTION).c_str(),MB_YESNO|MB_ICONWARNING|MB_DEFBUTTON2)==IDYES){
+                try{Store s;GUID bootmgr{};openSystemStore(s,bootmgr);DWORD e=BcdDeleteObject(s.p,&b->id);if(!e)e=BcdFlushStore(s.p);if(e)throw Failure{msconfigText(IDS_MSCONFIG_FAIL_BOOT_DELETE),e,false};
                     page->cfg.entries.erase(page->cfg.entries.begin()+(b-page->cfg.entries.data()));fillBoot(h,*page);showBootEntry(h,*page);sheetOf(h)->restart=true;}
                 catch(const Failure& f){report(h,f);}}}return TRUE;}
         if(id==2103&&HIWORD(w)==EN_CHANGE&&!page->filling)changed(h);return TRUE;}
     if(m==WM_NOTIFY&&applying(l)){
         BOOL ok=FALSE;UINT t=GetDlgItemInt(h,2103,&ok,FALSE);
-        if(!ok||t>999){MessageBoxW(h,L"The timeout must be between 0 and 999 seconds.",L"System Configuration",MB_ICONWARNING);SetWindowLongPtrW(h,DWLP_MSGRESULT,PSNRET_INVALID_NOCHANGEPAGE);return TRUE;}
+        if(!ok||t>999){MessageBoxW(h,msconfigText(IDS_MSCONFIG_TIMEOUT_RANGE).c_str(),msconfigText(IDS_MSCONFIG_CAPTION).c_str(),MB_ICONWARNING);SetWindowLongPtrW(h,DWLP_MSGRESULT,PSNRET_INVALID_NOCHANGEPAGE);return TRUE;}
         page->cfg.timeout=t;
-        if(IsDlgButtonChecked(h,2116)&&!stateValue(L"BootPermanent",0)){if(MessageBoxW(h,L"You have chosen to make all boot settings permanent. These settings will not be reverted by the Normal startup selection and cannot be undone from System Configuration. Continue?",L"System Configuration",MB_YESNO|MB_ICONWARNING|MB_DEFBUTTON2)!=IDYES){SetWindowLongPtrW(h,DWLP_MSGRESULT,PSNRET_INVALID_NOCHANGEPAGE);return TRUE;}setStateValue(L"BootPermanent",1);}
+        if(IsDlgButtonChecked(h,2116)&&!stateValue(L"BootPermanent",0)){if(MessageBoxW(h,msconfigText(IDS_MSCONFIG_PERMANENT).c_str(),msconfigText(IDS_MSCONFIG_CAPTION).c_str(),MB_YESNO|MB_ICONWARNING|MB_DEFBUTTON2)!=IDYES){SetWindowLongPtrW(h,DWLP_MSGRESULT,PSNRET_INVALID_NOCHANGEPAGE);return TRUE;}setStateValue(L"BootPermanent",1);}
         try{if(writeBootConfig(page->cfg))sheetOf(h)->restart=true;SetWindowLongPtrW(h,DWLP_MSGRESULT,PSNRET_NOERROR);}
         catch(const Failure& f){report(h,f);SetWindowLongPtrW(h,DWLP_MSGRESULT,PSNRET_INVALID_NOCHANGEPAGE);}return TRUE;}
     return FALSE;
@@ -247,14 +249,15 @@ INT_PTR CALLBACK servicesPage(HWND h,UINT m,WPARAM w,LPARAM l){
     auto page=reinterpret_cast<ServicesPage*>(GetPropW(h,L"OrosiServices"));
     if(m==WM_INITDIALOG){bindSheet(h,l);page=new ServicesPage;SetPropW(h,L"OrosiServices",page);HWND list=GetDlgItem(h,2201);
         ListView_SetExtendedListViewStyle(list,LVS_EX_CHECKBOXES|LVS_EX_FULLROWSELECT);
-        const wchar_t* cols[]={L"Service",L"Manufacturer",L"Status",L"Date Disabled"};
-        for(int i=0;i<4;++i){LVCOLUMNW c{LVCF_TEXT};c.pszText=const_cast<LPWSTR>(cols[i]);ListView_InsertColumn(list,i,&c);}
+        const Text running=msconfigText(IDS_MSCONFIG_RUNNING),stopped=msconfigText(IDS_MSCONFIG_STOPPED);
+        Text cols[]={msconfigText(IDS_MSCONFIG_COL_SERVICE),msconfigText(IDS_MSCONFIG_COL_MAKER),msconfigText(IDS_MSCONFIG_COL_STATUS),msconfigText(IDS_MSCONFIG_COL_DATE)};
+        for(int i=0;i<4;++i){LVCOLUMNW c{LVCF_TEXT};c.pszText=cols[i].data();ListView_InsertColumn(list,i,&c);}
         Svc scm{OpenSCManagerW(nullptr,nullptr,SC_MANAGER_CONNECT|SC_MANAGER_ENUMERATE_SERVICE)};
         if(scm.h){std::vector<BYTE> buf(256*1024);DWORD needed=0,count=0,resume=0;
             if(EnumServicesStatusExW(scm.h,SC_ENUM_PROCESS_INFO,SERVICE_WIN32,SERVICE_STATE_ALL,buf.data(),DWORD(buf.size()),&needed,&count,&resume,nullptr)||GetLastError()==ERROR_MORE_DATA){
                 auto e=reinterpret_cast<ENUM_SERVICE_STATUS_PROCESSW*>(buf.data());
                 for(DWORD i=0;i<count;++i){ServiceRow r{e[i].lpServiceName,e[i].lpDisplayName,manufacturer(e[i].lpServiceName),
-                        e[i].ServiceStatusProcess.dwCurrentState==SERVICE_RUNNING?L"Running":L"Stopped",{},startType(scm.h,e[i].lpServiceName)!=SERVICE_DISABLED};
+                        e[i].ServiceStatusProcess.dwCurrentState==SERVICE_RUNNING?running:stopped,{},startType(scm.h,e[i].lpServiceName)!=SERVICE_DISABLED};
                     wchar_t d[64]{};DWORD n=sizeof(d);if(RegGetValueW(HKEY_LOCAL_MACHINE,(Text(State)+L"\\servicesdate").c_str(),r.name.c_str(),RRF_RT_REG_SZ,nullptr,d,&n)==ERROR_SUCCESS)r.date=d;
                     page->rows.push_back(std::move(r));}}}
         std::sort(page->rows.begin(),page->rows.end(),[](auto& a,auto& b){return _wcsicmp(a.display.c_str(),b.display.c_str())<0;});
@@ -267,7 +270,7 @@ INT_PTR CALLBACK servicesPage(HWND h,UINT m,WPARAM w,LPARAM l){
     if(m==WM_NOTIFY){auto n=reinterpret_cast<NMHDR*>(l);
         if(n->idFrom==2201&&n->code==LVN_ITEMCHANGED&&!page->loading){auto c=reinterpret_cast<NMLISTVIEW*>(l);if((c->uChanged&LVIF_STATE)&&((c->uNewState^c->uOldState)&LVIS_STATEIMAGEMASK))changed(h);return TRUE;}
         if(n->code==PSN_APPLY){HWND list=GetDlgItem(h,2201);
-            try{Svc scm{OpenSCManagerW(nullptr,nullptr,SC_MANAGER_CONNECT)};wincheck(scm.h!=nullptr,L"Open service manager");
+            try{Svc scm{OpenSCManagerW(nullptr,nullptr,SC_MANAGER_CONNECT)};need(scm.h!=nullptr,IDS_MSCONFIG_FAIL_SCM);
                 for(int i=0;i<ListView_GetItemCount(list);++i){LVITEMW it{LVIF_PARAM};it.iItem=i;ListView_GetItem(list,&it);auto& r=page->rows[size_t(it.lParam)];bool on=ListView_GetCheckState(list,i)!=FALSE;
                     if(on==r.enabled)continue;if(on)restoreService(scm.h,r.name);else disableService(scm.h,r.name);r.enabled=on;sheetOf(h)->restart=true;}
                 if(sheetOf(h)->restart)setStateValue(L"StartupMode",2);SetWindowLongPtrW(h,DWLP_MSGRESULT,PSNRET_NOERROR);}
@@ -279,30 +282,31 @@ INT_PTR CALLBACK startupPage(HWND h,UINT m,WPARAM w,LPARAM l){
     if(m==WM_NOTIFY&&reinterpret_cast<NMHDR*>(l)->idFrom==2301&&(reinterpret_cast<NMHDR*>(l)->code==NM_CLICK||reinterpret_cast<NMHDR*>(l)->code==NM_RETURN)){launchSystemTool(h,L"taskmgr.exe",L"/0 /startup");return TRUE;}
     return FALSE;
 }
-struct Tool{const wchar_t* name;const wchar_t* description;const wchar_t* program;const wchar_t* args;};
+// The names and descriptions are string pairs from IDS_MSCONFIG_TOOL, in this order.
+struct Tool{const wchar_t* program;const wchar_t* args;};
 const Tool tools[]={
-    {L"About Windows",L"Display Windows version information.",L"winver.exe",L""},
-    {L"Change UAC Settings",L"Change User Account Control settings.",L"UserAccountControlSettings.exe",L""},
-    {L"Security and Maintenance",L"View alerts and messages about your computer.",L"control.exe",L"wscui.cpl"},
-    {L"Computer Management",L"View and configure system settings and components.",L"mmc.exe",L"compmgmt.msc"},
-    {L"System Information",L"View advanced information about hardware and software settings.",L"msinfo32.exe",L""},
-    {L"Event Viewer",L"View monitoring and troubleshooting messages.",L"eventvwr.exe",L""},
-    {L"Programs",L"Launch, add or remove programs and Windows components.",L"control.exe",L"appwiz.cpl"},
-    {L"System Properties",L"View basic information about your computer system settings.",L"control.exe",L"sysdm.cpl"},
-    {L"Internet Options",L"View Internet Properties.",L"control.exe",L"inetcpl.cpl"},
-    {L"Internet Protocol Configuration",L"View and configure network address settings.",L"cmd.exe",L"/k ipconfig.exe"},
-    {L"Performance Monitor",L"Monitor the performance of local or remote computers.",L"perfmon.exe",L""},
-    {L"Resource Monitor",L"Monitor the performance and resource usage of the local computer.",L"resmon.exe",L""},
-    {L"Task Manager",L"View details about programs and processes running on your computer.",L"taskmgr.exe",L""},
-    {L"Command Prompt",L"Open a command prompt window.",L"cmd.exe",L""},
-    {L"Registry Editor",L"Make changes to the Windows registry.",L"regedit.exe",L""},
-    {L"Remote Assistance",L"Receive help from (or offer help to) a friend over the Internet.",L"msra.exe",L""},
-    {L"System Restore",L"Restore your computer system to an earlier state.",L"rstrui.exe",L""}};
+    {L"winver.exe",L""},
+    {L"UserAccountControlSettings.exe",L""},
+    {L"control.exe",L"wscui.cpl"},
+    {L"mmc.exe",L"compmgmt.msc"},
+    {L"msinfo32.exe",L""},
+    {L"eventvwr.exe",L""},
+    {L"control.exe",L"appwiz.cpl"},
+    {L"control.exe",L"sysdm.cpl"},
+    {L"control.exe",L"inetcpl.cpl"},
+    {L"cmd.exe",L"/k ipconfig.exe"},
+    {L"perfmon.exe",L""},
+    {L"resmon.exe",L""},
+    {L"taskmgr.exe",L""},
+    {L"cmd.exe",L""},
+    {L"regedit.exe",L""},
+    {L"msra.exe",L""},
+    {L"rstrui.exe",L""}};
 INT_PTR CALLBACK toolsPage(HWND h,UINT m,WPARAM w,LPARAM l){
     HWND list=GetDlgItem(h,2401);
     if(m==WM_INITDIALOG){bindSheet(h,l);ListView_SetExtendedListViewStyle(list,LVS_EX_FULLROWSELECT);
-        LVCOLUMNW c{LVCF_TEXT};c.pszText=const_cast<LPWSTR>(L"Tool Name");ListView_InsertColumn(list,0,&c);c.pszText=const_cast<LPWSTR>(L"Description");ListView_InsertColumn(list,1,&c);
-        for(int i=0;i<int(std::size(tools));++i){LVITEMW it{LVIF_TEXT};it.iItem=i;it.pszText=const_cast<LPWSTR>(tools[i].name);ListView_InsertItem(list,&it);ListView_SetItemText(list,i,1,const_cast<LPWSTR>(tools[i].description));}
+        LVCOLUMNW c{LVCF_TEXT};Text name=msconfigText(IDS_MSCONFIG_COL_TOOL),about=msconfigText(IDS_MSCONFIG_COL_DESCRIPTION);c.pszText=name.data();ListView_InsertColumn(list,0,&c);c.pszText=about.data();ListView_InsertColumn(list,1,&c);
+        for(int i=0;i<int(std::size(tools));++i){LVITEMW it{LVIF_TEXT};it.iItem=i;Text tool=msconfigText(IDS_MSCONFIG_TOOL+2*i),use=msconfigText(IDS_MSCONFIG_TOOL+2*i+1);it.pszText=tool.data();ListView_InsertItem(list,&it);ListView_SetItemText(list,i,1,use.data());}
         fitColumns(list,{170,330});ListView_SetItemState(list,0,LVIS_SELECTED|LVIS_FOCUSED,LVIS_SELECTED|LVIS_FOCUSED);return TRUE;}
     auto chosen=[&]{int i=ListView_GetNextItem(list,-1,LVNI_SELECTED);return i>=0&&i<int(std::size(tools))?&tools[i]:nullptr;};
     if(m==WM_NOTIFY){auto n=reinterpret_cast<NMHDR*>(l);
@@ -313,7 +317,7 @@ INT_PTR CALLBACK toolsPage(HWND h,UINT m,WPARAM w,LPARAM l){
     return FALSE;
 }
 void offerRestart(){
-    if(MessageBoxW(nullptr,L"You may need to restart your computer to apply these changes.\n\nRestart now? Choose No to exit without restart.",L"System Configuration",MB_YESNO|MB_ICONINFORMATION|MB_DEFBUTTON2)!=IDYES)return;
+    if(MessageBoxW(nullptr,msconfigText(IDS_MSCONFIG_RESTART).c_str(),msconfigText(IDS_MSCONFIG_CAPTION).c_str(),MB_YESNO|MB_ICONINFORMATION|MB_DEFBUTTON2)!=IDYES)return;
     HANDLE token=nullptr;if(OpenProcessToken(GetCurrentProcess(),TOKEN_ADJUST_PRIVILEGES|TOKEN_QUERY,&token)){TOKEN_PRIVILEGES tp{1};LookupPrivilegeValueW(nullptr,SE_SHUTDOWN_NAME,&tp.Privileges[0].Luid);
         tp.Privileges[0].Attributes=SE_PRIVILEGE_ENABLED;AdjustTokenPrivileges(token,FALSE,&tp,0,nullptr,nullptr);CloseHandle(token);}
     ExitWindowsEx(EWX_REBOOT,SHTDN_REASON_MAJOR_OPERATINGSYSTEM|SHTDN_REASON_MINOR_RECONFIG|SHTDN_REASON_FLAG_PLANNED);
@@ -326,20 +330,20 @@ DWORD startSystemTool(const wchar_t* program,const wchar_t* args,Text* image,HAN
     if(image){wchar_t full[MAX_PATH*2]{};DWORD len=MAX_PATH*2;if(QueryFullProcessImageNameW(pi.hProcess,0,full,&len))*image=full;}
     CloseHandle(pi.hThread);if(process)*process=pi.hProcess;else CloseHandle(pi.hProcess);return ERROR_SUCCESS;
 }
-void msconfigDisableService(const Text& name){Svc scm{OpenSCManagerW(nullptr,nullptr,SC_MANAGER_CONNECT)};wincheck(scm.h!=nullptr,L"Open service manager");disableService(scm.h,name);}
-void msconfigRestoreService(const Text& name){Svc scm{OpenSCManagerW(nullptr,nullptr,SC_MANAGER_CONNECT)};wincheck(scm.h!=nullptr,L"Open service manager");restoreService(scm.h,name);}
+void msconfigDisableService(const Text& name){Svc scm{OpenSCManagerW(nullptr,nullptr,SC_MANAGER_CONNECT)};need(scm.h!=nullptr,IDS_MSCONFIG_FAIL_SCM);disableService(scm.h,name);}
+void msconfigRestoreService(const Text& name){Svc scm{OpenSCManagerW(nullptr,nullptr,SC_MANAGER_CONNECT)};need(scm.h!=nullptr,IDS_MSCONFIG_FAIL_SCM);restoreService(scm.h,name);}
 void applyStartupSelection(DWORD mode,bool services,bool startup){
     if(mode==0)services=startup=true;else if(mode==1)services=startup=false;
-    Svc scm{OpenSCManagerW(nullptr,nullptr,SC_MANAGER_CONNECT|SC_MANAGER_ENUMERATE_SERVICE)};wincheck(scm.h!=nullptr,L"Open service manager");
+    Svc scm{OpenSCManagerW(nullptr,nullptr,SC_MANAGER_CONNECT|SC_MANAGER_ENUMERATE_SERVICE)};need(scm.h!=nullptr,IDS_MSCONFIG_FAIL_SCM);
     for(auto& [name,display]:win32Services(scm.h)){if(essential(name))continue;if(services)restoreService(scm.h,name);else if(startType(scm.h,name)==SERVICE_AUTO_START)disableService(scm.h,name);}
     setStartupItems(startup);setStateValue(L"StartupMode",mode);setStateValue(L"LoadServices",services);setStateValue(L"LoadStartup",startup);
 }
 int showConfiguration(){
     INITCOMMONCONTROLSEX cc{sizeof(cc),ICC_LISTVIEW_CLASSES|ICC_STANDARD_CLASSES};InitCommonControlsEx(&cc);
-    Sheet sheet;DLGPROC procs[]={generalPage,bootPage,servicesPage,startupPage,toolsPage};PROPSHEETPAGEW pages[5]{};
-    for(int i=0;i<5;++i){pages[i].dwSize=sizeof(PROPSHEETPAGEW);pages[i].hInstance=GetModuleHandleW(nullptr);pages[i].pszTemplate=MAKEINTRESOURCEW(20+i);pages[i].pfnDlgProc=procs[i];pages[i].lParam=reinterpret_cast<LPARAM>(&sheet);}
+    Sheet sheet;DLGPROC procs[]={msconfigAboutPage,generalPage,bootPage,servicesPage,startupPage,toolsPage,msconfigLegacyPage};const WORD dialogs[]={26,20,21,22,23,24,27};PROPSHEETPAGEW pages[std::size(procs)]{};
+    for(size_t i=0;i<std::size(pages);++i){pages[i].dwSize=sizeof(PROPSHEETPAGEW);pages[i].hInstance=GetModuleHandleW(nullptr);pages[i].pszTemplate=MAKEINTRESOURCEW(dialogs[i]);pages[i].pfnDlgProc=procs[i];pages[i].lParam=reinterpret_cast<LPARAM>(&sheet);}
     PROPSHEETHEADERW h{sizeof(h)};h.dwFlags=PSH_PROPSHEETPAGE|PSH_NOCONTEXTHELP|PSH_USEHICON;h.hInstance=GetModuleHandleW(nullptr);h.hIcon=LoadIconW(h.hInstance,MAKEINTRESOURCEW(1));
-    h.pszCaption=L"System Configuration";h.nPages=5;h.ppsp=pages;
+    const Text caption=msconfigText(IDS_MSCONFIG_CAPTION);h.pszCaption=caption.c_str();h.nPages=UINT(std::size(pages));h.ppsp=pages;
     PropertySheetW(&h);if(sheet.restart)offerRestart();return 0;
 }
 }

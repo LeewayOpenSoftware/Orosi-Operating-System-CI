@@ -1,5 +1,8 @@
 // Orosi: System Configuration (msconfig.exe) pages, measured on Windows 11 26100 at 96 dpi (src/msconfig_dialog.cpp).
 // The pages use the sheet's dialog font (DS_SHELLFONT, MS Shell Dlg 8): dialog units of that font. 25 = BOOT Advanced Options.
+#pragma code_page(65001)
+7 RCDATA "orosi.rle"
+LANGUAGE LANG_ENGLISH,SUBLANG_ENGLISH_US
 20 DIALOGEX 0,0,369,162
 STYLE DS_SHELLFONT|WS_CHILD|WS_CAPTION
 CAPTION "General"
@@ -34,7 +37,7 @@ BEGIN
  AUTOCHECKBOX "&Boot log",2109,147,114,100,10
  AUTOCHECKBOX "Base v&ideo",2110,147,125,100,10
  AUTOCHECKBOX "OS boot in&formation",2111,147,136,100,10
- LTEXT "&Timeout:",-1,263,91,45,9
+ LTEXT "&Timeout:",-1,263,86,95,9
  EDITTEXT 2103,263,96,45,11,ES_NUMBER|ES_AUTOHSCROLL
  LTEXT "seconds",-1,312,98,40,9
  AUTOCHECKBOX "Ma&ke all boot settings permanent",2116,264,135,100,20,BS_MULTILINE|BS_TOP
@@ -94,3 +97,339 @@ BEGIN
  DEFPUSHBUTTON "OK",IDOK,140,169,48,11
  PUSHBUTTON "Cancel",IDCANCEL,195,169,48,11
 END
+26 DIALOGEX 0,0,369,162
+STYLE DS_SHELLFONT|WS_CHILD|WS_CAPTION
+CAPTION "About"
+FONT 8,"MS Shell Dlg"
+BEGIN
+ CONTROL "Orosi",2601,"Static",SS_OWNERDRAW,9,6,110,22
+ LTEXT "",2602,130,6,230,10,SS_NOPREFIX
+ LTEXT "",2603,130,18,230,10,SS_NOPREFIX
+ GROUPBOX "Operating system",-1,9,33,172,72
+ LTEXT "Version",-1,17,45,73,9
+ LTEXT "",2604,91,45,87,9,SS_NOPREFIX|SS_ENDELLIPSIS
+ LTEXT "OS build",-1,17,56,73,9
+ LTEXT "",2605,91,56,87,9,SS_NOPREFIX|SS_ENDELLIPSIS
+ LTEXT "Stage",-1,17,67,73,9
+ LTEXT "",2606,91,67,87,9,SS_NOPREFIX|SS_ENDELLIPSIS
+ LTEXT "Compatible with",-1,17,78,73,9
+ LTEXT "",2607,91,78,87,9,SS_NOPREFIX|SS_ENDELLIPSIS
+ LTEXT "Running time",-1,17,89,73,9
+ LTEXT "",2608,91,89,87,9,SS_NOPREFIX
+ GROUPBOX "Computer",-1,188,33,172,72
+ LTEXT "Model",-1,196,45,60,9
+ LTEXT "",2609,257,45,100,9,SS_NOPREFIX|SS_ENDELLIPSIS
+ LTEXT "CPU maker",-1,196,56,60,9
+ LTEXT "",2610,257,56,100,9,SS_NOPREFIX|SS_ENDELLIPSIS
+ LTEXT "Processor",-1,196,67,60,9
+ LTEXT "",2611,257,67,100,9,SS_NOPREFIX|SS_ENDELLIPSIS
+ LTEXT "Speed",-1,196,78,60,9
+ LTEXT "",2612,257,78,100,9,SS_NOPREFIX
+ LTEXT "Memory (RAM)",-1,196,89,60,9
+ LTEXT "",2613,257,89,100,9,SS_NOPREFIX
+ CONTROL "Visit the <a>Orosi web page</a>",2614,"SysLink",WS_TABSTOP,9,117,220,10
+ PUSHBUTTON "&View licence...",2615,280,114,80,14
+END
+27 DIALOGEX 0,0,369,162
+STYLE DS_SHELLFONT|WS_CHILD|WS_CAPTION
+CAPTION "Legacy"
+FONT 8,"MS Shell Dlg"
+BEGIN
+ LTEXT "Options of Orosi that System Properties of Windows 11 does not have.",-1,9,8,351,18
+ GROUPBOX "System type that applications see",-1,9,29,351,68
+ AUTORADIOBUTTON "&Desktop",2701,17,41,320,10,WS_GROUP|WS_TABSTOP
+ LTEXT "Applications detect a desktop edition. Recommended.",-1,29,52,320,9
+ AUTORADIOBUTTON "&Server",2702,17,67,320,10
+ LTEXT "Applications detect a server edition.",-1,29,78,320,9
+ LTEXT "Changes apply to programs that you open afterwards.",-1,9,106,351,18
+END
+28 DIALOGEX 0,0,335,235
+STYLE DS_SHELLFONT|DS_MODALFRAME|DS_CENTER|WS_POPUP|WS_CAPTION|WS_SYSMENU
+CAPTION "Licence"
+FONT 8,"MS Shell Dlg"
+BEGIN
+ EDITTEXT 2801,7,7,321,200,ES_MULTILINE|ES_READONLY|ES_AUTOVSCROLL|WS_VSCROLL
+ DEFPUSHBUTTON "Close",IDOK,268,214,60,14
+END
+STRINGTABLE
+BEGIN
+ 3000 "System Configuration"
+ 3001 "Current OS"
+ 3002 "Default OS"
+ 3003 "The timeout must be between 0 and 999 seconds."
+ 3004 "Delete the boot entry ""%s""? The operating system it starts is not removed."
+ 3005 "You have chosen to make all boot settings permanent. These settings will not be reverted by the Normal startup selection and cannot be undone from System Configuration. Continue?"
+ 3006 "You may need to restart your computer to apply these changes.\n\nRestart now? Choose No to exit without restart."
+ 3007 "Service"
+ 3008 "Manufacturer"
+ 3009 "Status"
+ 3010 "Date Disabled"
+ 3011 "Running"
+ 3012 "Stopped"
+ 3013 "Tool Name"
+ 3014 "Description"
+ 3015 "Start %s"
+ 3016 "Open the system boot store"
+ 3017 "Write the boot configuration"
+ 3018 "Delete the boot entry"
+ 3019 "Open the service manager"
+ 3020 "Open the service for configuration"
+ 3021 "Change the service startup type"
+ 3022 "Record the service state"
+ 3023 "Save the system type"
+ 3024 "Version %1 %2"
+ 3025 "Development"
+ 3026 "%1!lu! days, %2!02lu!:%3!02lu!:%4!02lu!"
+ 3027 "%1!lu! day, %2!02lu!:%3!02lu!:%4!02lu!"
+ 3028 "The licence could not be opened."
+ 3100 "About Windows"
+ 3101 "Display Windows version information."
+ 3102 "Change UAC Settings"
+ 3103 "Change User Account Control settings."
+ 3104 "Security and Maintenance"
+ 3105 "View alerts and messages about your computer."
+ 3106 "Computer Management"
+ 3107 "View and configure system settings and components."
+ 3108 "System Information"
+ 3109 "View advanced information about hardware and software settings."
+ 3110 "Event Viewer"
+ 3111 "View monitoring and troubleshooting messages."
+ 3112 "Programs"
+ 3113 "Launch, add or remove programs and Windows components."
+ 3114 "System Properties"
+ 3115 "View basic information about your computer system settings."
+ 3116 "Internet Options"
+ 3117 "View Internet Properties."
+ 3118 "Internet Protocol Configuration"
+ 3119 "View and configure network address settings."
+ 3120 "Performance Monitor"
+ 3121 "Monitor the performance of local or remote computers."
+ 3122 "Resource Monitor"
+ 3123 "Monitor the performance and resource usage of the local computer."
+ 3124 "Task Manager"
+ 3125 "View details about programs and processes running on your computer."
+ 3126 "Command Prompt"
+ 3127 "Open a command prompt window."
+ 3128 "Registry Editor"
+ 3129 "Make changes to the Windows registry."
+ 3130 "Remote Assistance"
+ 3131 "Receive help from (or offer help to) a friend over the Internet."
+ 3132 "System Restore"
+ 3133 "Restore your computer system to an earlier state."
+END
+LANGUAGE LANG_SPANISH,SUBLANG_NEUTRAL
+20 DIALOGEX 0,0,369,162
+STYLE DS_SHELLFONT|WS_CHILD|WS_CAPTION
+CAPTION "General"
+FONT 8,"MS Shell Dlg"
+BEGIN
+ GROUPBOX "Selección de inicio",-1,9,11,351,144
+ AUTORADIOBUTTON "Inicio &normal",2001,17,23,300,10,WS_GROUP|WS_TABSTOP
+ LTEXT "Cargar todos los controladores de dispositivos y servicios",-1,29,34,280,9
+ AUTORADIOBUTTON "Inicio con &diagnóstico",2002,17,49,300,10
+ LTEXT "Cargar solo los dispositivos y servicios básicos",-1,29,60,280,9
+ AUTORADIOBUTTON "Inicio s&electivo",2003,17,75,300,10
+ AUTOCHECKBOX "Cargar servicios del s&istema",2004,37,89,280,10,WS_GROUP|WS_TABSTOP
+ AUTOCHECKBOX "C&argar elementos de inicio",2005,37,102,280,10
+ AUTOCHECKBOX "&Usar configuración de arranque original",2006,37,117,280,10
+END
+21 DIALOGEX 0,0,369,162
+STYLE DS_SHELLFONT|WS_CHILD|WS_CAPTION
+CAPTION "Arranque"
+FONT 8,"MS Shell Dlg"
+BEGIN
+ LISTBOX 2101,9,7,351,59,LBS_NOTIFY|WS_VSCROLL|WS_BORDER|WS_TABSTOP
+ PUSHBUTTON "Opciones a&vanzadas...",2113,10,71,83,11
+ PUSHBUTTON "E&stablecer como predet.",2102,97,71,92,11
+ PUSHBUTTON "&Eliminar",2114,193,71,66,11
+ GROUPBOX "Opciones de arranque",-1,9,91,251,67
+ AUTOCHECKBOX "Arranque a prueba de e&rrores",2104,20,103,122,10,WS_GROUP|WS_TABSTOP
+ AUTORADIOBUTTON "&Mínimo",2105,33,114,90,10,WS_GROUP|WS_TABSTOP
+ AUTORADIOBUTTON "S&hell alterno",2106,33,125,90,10
+ AUTORADIOBUTTON "Re&parar Active Directory",2115,33,136,90,10
+ AUTORADIOBUTTON "R&ed",2107,33,147,90,10
+ AUTOCHECKBOX "Sin arranque de G&UI",2108,147,103,100,10,WS_GROUP|WS_TABSTOP
+ AUTOCHECKBOX "Registro de arran&que",2109,147,114,100,10
+ AUTOCHECKBOX "V&ídeo base",2110,147,125,100,10
+ AUTOCHECKBOX "In&formación de arranque del SO",2111,147,136,100,10
+ LTEXT "&Tiempo de espera:",-1,263,86,95,9
+ EDITTEXT 2103,263,96,45,11,ES_NUMBER|ES_AUTOHSCROLL
+ LTEXT "segundos",-1,312,98,40,9
+ AUTOCHECKBOX "Convertir en permanente toda la confi&guración de arranque",2116,264,135,100,20,BS_MULTILINE|BS_TOP
+ LTEXT "",2112,9,160,351,1
+END
+22 DIALOGEX 0,0,369,162
+STYLE DS_SHELLFONT|WS_CHILD|WS_CAPTION
+CAPTION "Servicios"
+FONT 8,"MS Shell Dlg"
+BEGIN
+ CONTROL "",2201,"SysListView32",LVS_REPORT|LVS_SINGLESEL|LVS_SHOWSELALWAYS|WS_BORDER|WS_TABSTOP,9,7,351,127
+ LTEXT "Tenga en cuenta que es posible que algunos servicios seguros de Microsoft no se deshabiliten.",-1,9,136,212,18
+ PUSHBUTTON "&Habilitar todos",2203,225,138,62,11
+ PUSHBUTTON "&Deshabilitar todos",2204,291,138,69,11
+ AUTOCHECKBOX "&Ocultar todos los servicios de Microsoft",2202,9,153,160,10
+END
+23 DIALOGEX 0,0,369,162
+STYLE DS_SHELLFONT|WS_CHILD|WS_CAPTION
+CAPTION "Inicio de Windows"
+FONT 8,"MS Shell Dlg"
+BEGIN
+ CTEXT "Para administrar los elementos de inicio, use la sección Inicio del Administrador de tareas.",-1,9,9,351,9
+ CONTROL "<a>Abrir el Administrador de tareas</a>",2301,"SysLink",WS_TABSTOP,128,27,120,10
+END
+24 DIALOGEX 0,0,369,162
+STYLE DS_SHELLFONT|WS_CHILD|WS_CAPTION
+CAPTION "Herramientas"
+FONT 8,"MS Shell Dlg"
+BEGIN
+ CONTROL "",2401,"SysListView32",LVS_REPORT|LVS_SINGLESEL|LVS_SHOWSELALWAYS|WS_BORDER|WS_TABSTOP,9,7,351,97
+ LTEXT "&Comando seleccionado:",-1,9,115,200,9
+ EDITTEXT 2402,9,126,351,11,ES_READONLY|ES_AUTOHSCROLL
+ PUSHBUTTON "&Iniciar",2403,312,143,48,11
+END
+25 DIALOGEX 0,0,251,187
+STYLE DS_SETFONT|DS_MODALFRAME|WS_POPUP|WS_CAPTION|WS_SYSMENU
+CAPTION "Opciones avanzadas de arranque"
+FONT 9,"Segoe UI"
+BEGIN
+ AUTOCHECKBOX "Número de &procesadores:",2501,13,10,100,10
+ COMBOBOX 2502,13,22,75,60,CBS_DROPDOWNLIST|WS_VSCROLL|WS_TABSTOP
+ AUTOCHECKBOX "Cantidad máxima de &memoria:",2503,130,10,115,10
+ EDITTEXT 2504,140,21,62,11,ES_NUMBER|ES_AUTOHSCROLL
+ CONTROL "",2505,"msctls_updown32",UDS_SETBUDDYINT|UDS_ALIGNRIGHT|UDS_ARROWKEYS|UDS_NOTHOUSANDS,202,21,8,11
+ AUTOCHECKBOX "B&loqueo de PCI",2506,13,38,100,10
+ AUTOCHECKBOX "&Depurar",2507,13,49,100,10
+ GROUPBOX "Configuración global de depuración",-1,8,72,237,91
+ AUTOCHECKBOX "Puert&o de depuración:",2508,17,83,80,10
+ COMBOBOX 2509,17,93,81,60,CBS_DROPDOWNLIST|WS_VSCROLL|WS_TABSTOP
+ AUTOCHECKBOX "Velocidad en &baudios:",2510,137,83,80,10
+ COMBOBOX 2511,137,93,81,60,CBS_DROPDOWNLIST|WS_VSCROLL|WS_TABSTOP
+ AUTOCHECKBOX "&Canal:",2512,17,112,80,10
+ EDITTEXT 2513,17,121,73,11,ES_NUMBER|ES_AUTOHSCROLL
+ CONTROL "",2514,"msctls_updown32",UDS_SETBUDDYINT|UDS_ALIGNRIGHT|UDS_ARROWKEYS|UDS_NOTHOUSANDS,90,121,8,11
+ LTEXT "Nombre de des&tino USB:",-1,17,140,100,9
+ EDITTEXT 2515,17,148,81,11,ES_AUTOHSCROLL
+ DEFPUSHBUTTON "Aceptar",IDOK,140,169,48,11
+ PUSHBUTTON "Cancelar",IDCANCEL,195,169,48,11
+END
+26 DIALOGEX 0,0,369,162
+STYLE DS_SHELLFONT|WS_CHILD|WS_CAPTION
+CAPTION "Acerca de"
+FONT 8,"MS Shell Dlg"
+BEGIN
+ CONTROL "Orosi",2601,"Static",SS_OWNERDRAW,9,6,110,22
+ LTEXT "",2602,130,6,230,10,SS_NOPREFIX
+ LTEXT "",2603,130,18,230,10,SS_NOPREFIX
+ GROUPBOX "Sistema operativo",-1,9,33,172,72
+ LTEXT "Versión",-1,17,45,73,9
+ LTEXT "",2604,91,45,87,9,SS_NOPREFIX|SS_ENDELLIPSIS
+ LTEXT "Compilación del SO",-1,17,56,73,9
+ LTEXT "",2605,91,56,87,9,SS_NOPREFIX|SS_ENDELLIPSIS
+ LTEXT "Etapa",-1,17,67,73,9
+ LTEXT "",2606,91,67,87,9,SS_NOPREFIX|SS_ENDELLIPSIS
+ LTEXT "Compatible con",-1,17,78,73,9
+ LTEXT "",2607,91,78,87,9,SS_NOPREFIX|SS_ENDELLIPSIS
+ LTEXT "Tiempo activo",-1,17,89,73,9
+ LTEXT "",2608,91,89,87,9,SS_NOPREFIX
+ GROUPBOX "Equipo",-1,188,33,172,72
+ LTEXT "Modelo",-1,196,45,60,9
+ LTEXT "",2609,257,45,100,9,SS_NOPREFIX|SS_ENDELLIPSIS
+ LTEXT "Fabricante",-1,196,56,60,9
+ LTEXT "",2610,257,56,100,9,SS_NOPREFIX|SS_ENDELLIPSIS
+ LTEXT "Procesador",-1,196,67,60,9
+ LTEXT "",2611,257,67,100,9,SS_NOPREFIX|SS_ENDELLIPSIS
+ LTEXT "Velocidad",-1,196,78,60,9
+ LTEXT "",2612,257,78,100,9,SS_NOPREFIX
+ LTEXT "Memoria (RAM)",-1,196,89,60,9
+ LTEXT "",2613,257,89,100,9,SS_NOPREFIX
+ CONTROL "Visite la <a>página web de Orosi</a>",2614,"SysLink",WS_TABSTOP,9,117,220,10
+ PUSHBUTTON "&Ver licencia...",2615,280,114,80,14
+END
+27 DIALOGEX 0,0,369,162
+STYLE DS_SHELLFONT|WS_CHILD|WS_CAPTION
+CAPTION "Heredado"
+FONT 8,"MS Shell Dlg"
+BEGIN
+ LTEXT "Opciones propias de Orosi que Windows 11 no tiene en Propiedades del sistema.",-1,9,8,351,18
+ GROUPBOX "Tipo de sistema que ven las aplicaciones",-1,9,29,351,68
+ AUTORADIOBUTTON "E&quipo de escritorio",2701,17,41,320,10,WS_GROUP|WS_TABSTOP
+ LTEXT "Las aplicaciones detectan una edición de escritorio. Recomendado.",-1,29,52,320,9
+ AUTORADIOBUTTON "&Servidor",2702,17,67,320,10
+ LTEXT "Las aplicaciones detectan una edición de servidor.",-1,29,78,320,9
+ LTEXT "Los cambios se aplican a los programas que abra después.",-1,9,106,351,18
+END
+28 DIALOGEX 0,0,335,235
+STYLE DS_SHELLFONT|DS_MODALFRAME|DS_CENTER|WS_POPUP|WS_CAPTION|WS_SYSMENU
+CAPTION "Licencia"
+FONT 8,"MS Shell Dlg"
+BEGIN
+ EDITTEXT 2801,7,7,321,200,ES_MULTILINE|ES_READONLY|ES_AUTOVSCROLL|WS_VSCROLL
+ DEFPUSHBUTTON "Cerrar",IDOK,268,214,60,14
+END
+STRINGTABLE
+BEGIN
+ 3000 "Configuración del sistema"
+ 3001 "SO actual"
+ 3002 "SO predeterminado"
+ 3003 "El tiempo de espera debe estar entre 0 y 999 segundos."
+ 3004 "¿Desea eliminar la entrada de arranque ""%s""? El sistema operativo que inicia no se quita."
+ 3005 "Ha elegido que toda la configuración de arranque sea permanente. El inicio normal no la revertirá y no se podrá deshacer desde Configuración del sistema. ¿Desea continuar?"
+ 3006 "Puede que tenga que reiniciar el equipo para aplicar estos cambios.\n\n¿Desea reiniciar ahora? Elija No para salir sin reiniciar."
+ 3007 "Servicio"
+ 3008 "Fabricante"
+ 3009 "Estado"
+ 3010 "Fecha de deshabilitación"
+ 3011 "En ejecución"
+ 3012 "Detenido"
+ 3013 "Nombre de la herramienta"
+ 3014 "Descripción"
+ 3015 "Iniciar %s"
+ 3016 "Abrir el almacén de arranque del sistema"
+ 3017 "Escribir la configuración de arranque"
+ 3018 "Eliminar la entrada de arranque"
+ 3019 "Abrir el administrador de servicios"
+ 3020 "Abrir el servicio para configurarlo"
+ 3021 "Cambiar el tipo de inicio del servicio"
+ 3022 "Guardar el estado del servicio"
+ 3023 "Guardar el tipo de sistema"
+ 3024 "Versión %1 %2"
+ 3025 "Desarrollo"
+ 3026 "%1!lu! días, %2!02lu!:%3!02lu!:%4!02lu!"
+ 3027 "%1!lu! día, %2!02lu!:%3!02lu!:%4!02lu!"
+ 3028 "No se pudo abrir la licencia."
+ 3100 "Acerca de Windows"
+ 3101 "Muestra información acerca de la versión de Windows."
+ 3102 "Cambiar configuración de UAC"
+ 3103 "Cambia la configuración de Control de cuentas de usuario."
+ 3104 "Seguridad y mantenimiento"
+ 3105 "Muestra alertas y mensajes acerca del equipo."
+ 3106 "Administración de equipos"
+ 3107 "Muestra y configura los componentes y la configuración del sistema."
+ 3108 "Información del sistema"
+ 3109 "Muestra información avanzada acerca de la configuración de hardware y software."
+ 3110 "Visor de eventos"
+ 3111 "Muestra mensajes de supervisión y solución de problemas."
+ 3112 "Programas"
+ 3113 "Inicia, agrega o quita programas y componentes de Windows."
+ 3114 "Propiedades del sistema"
+ 3115 "Muestra información básica acerca de la configuración del sistema del equipo."
+ 3116 "Opciones de Internet"
+ 3117 "Muestra las propiedades de Internet."
+ 3118 "Configuración del protocolo de Internet"
+ 3119 "Muestra y configura las direcciones de red."
+ 3120 "Monitor de rendimiento"
+ 3121 "Supervisa el rendimiento de equipos locales o remotos."
+ 3122 "Monitor de recursos"
+ 3123 "Supervisa el rendimiento y el uso de recursos del equipo local."
+ 3124 "Administrador de tareas"
+ 3125 "Muestra detalles de los programas y procesos que se ejecutan en el equipo."
+ 3126 "Símbolo del sistema"
+ 3127 "Abre una ventana de símbolo del sistema."
+ 3128 "Editor del Registro"
+ 3129 "Realiza cambios en el Registro de Windows."
+ 3130 "Asistencia remota"
+ 3131 "Recibe ayuda de un amigo (o se la ofrece) a través de Internet."
+ 3132 "Restaurar sistema"
+ 3133 "Restaura el equipo a un estado anterior."
+END
+LANGUAGE LANG_ENGLISH,SUBLANG_ENGLISH_US
