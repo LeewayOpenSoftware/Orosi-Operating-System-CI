@@ -181,6 +181,10 @@ static void free_package_structures( MSIPACKAGE *package )
         free( file->Version );
         free( file->Language );
         if (msi_is_global_assembly( file->Component )) DeleteFileW( file->TargetPath );
+#ifdef __REACTOS__
+        if (file->backup) DeleteFileW( file->backup );
+        free( file->backup );
+#endif
         free( file->TargetPath );
         free( file );
     }
@@ -349,6 +353,7 @@ static void MSI_FreePackage( MSIOBJECTHDR *arg)
         msi_dialog_destroy( package->dialog );
 
 #ifdef __REACTOS__
+    msi_elevated_disconnect( package );
     msi_basic_ui_end( package );
     if (package->property_table_held)
     {
@@ -662,6 +667,38 @@ done:
     free(fusion);
     free(version);
 }
+
+#ifdef __REACTOS__
+void msi_set_shell_folders( MSIPACKAGE *package )
+{
+    static const struct
+    {
+        const WCHAR *property;
+        int user;
+        int common;
+    }
+    folders[] =
+    {
+        { L"AdminToolsFolder", CSIDL_ADMINTOOLS, CSIDL_COMMON_ADMINTOOLS },
+        { L"DesktopFolder", CSIDL_DESKTOP, CSIDL_COMMON_DESKTOPDIRECTORY },
+        { L"ProgramMenuFolder", CSIDL_PROGRAMS, CSIDL_COMMON_PROGRAMS },
+        { L"StartMenuFolder", CSIDL_STARTMENU, CSIDL_COMMON_STARTMENU },
+        { L"StartupFolder", CSIDL_STARTUP, CSIDL_COMMON_STARTUP },
+        { L"TemplateFolder", CSIDL_TEMPLATES, CSIDL_COMMON_TEMPLATES },
+    };
+    BOOL machine = package->Context == MSIINSTALLCONTEXT_MACHINE;
+    WCHAR path[MAX_PATH + 1];
+    UINT i;
+
+    for (i = 0; i < ARRAY_SIZE(folders); i++)
+    {
+        if (SHGetFolderPathW( NULL, machine ? folders[i].common : folders[i].user, NULL, 0, path ) != S_OK)
+            continue;
+        PathAddBackslashW( path );
+        msi_set_property( package->db, folders[i].property, path, -1 );
+    }
+}
+#endif
 
 static VOID set_installer_properties(MSIPACKAGE *package)
 {
@@ -1067,6 +1104,9 @@ MSIPACKAGE *MSI_CreatePackage( MSIDATABASE *db )
         set_installer_properties( package );
 
         package->ui_level = gUILevel;
+#ifdef __REACTOS__
+        package->elevated_pipe = INVALID_HANDLE_VALUE;
+#endif
         len = swprintf( uilevel, ARRAY_SIZE(uilevel), L"%u", gUILevel & INSTALLUILEVEL_MASK );
         msi_set_property( package->db, L"UILevel", uilevel, len );
 
@@ -1904,7 +1944,12 @@ static INT internal_ui_handler(MSIPACKAGE *package, INSTALLMESSAGE eMessageType,
     case INSTALLMESSAGE_ACTIONSTART:
     {
         LPWSTR deformatted;
-        MSIRECORD *uirow = MSI_CreateRecord(1);
+        MSIRECORD *uirow;
+#ifdef __REACTOS__
+        /* "Dialog created" is for the log, not for the status text */
+        if (package->creating_dialog) return 1;
+#endif
+        uirow = MSI_CreateRecord(1);
         if (!uirow) return -1;
         deformat_string(package, MSI_RecordGetString(record, 2), &deformatted);
         MSI_RecordSetStringW(uirow, 1, deformatted);
@@ -2060,8 +2105,31 @@ INT MSI_ProcessMessageVerbatim(MSIPACKAGE *package, INSTALLMESSAGE eMessageType,
         rc = gUIHandlerA( gUIContext, eMessageType, msg );
     }
 
+#ifdef __REACTOS__
+    if (!rc && package && record && package->elevated_pipe != INVALID_HANDLE_VALUE)
+    {
+        rc = msi_elevated_message(package, eMessageType, record);
+        /* a rollback is not cancelled again */
+        if (rc == IDCANCEL && !package->executing && !(eMessageType & 0x00ffffff))
+            rc = 1;
+    }
+#endif
     if (!rc)
         rc = internal_ui_handler(package, eMessageType, record, message);
+#ifdef __REACTOS__
+    if (package && package->executing)
+    {
+        switch (eMessageType & 0xff000000)
+        {
+        case INSTALLMESSAGE_ACTIONSTART:
+        case INSTALLMESSAGE_ACTIONDATA:
+        case INSTALLMESSAGE_PROGRESS:
+            if (rc == IDCANCEL) package->user_cancelled = 1;
+            else if (package->user_cancelled) rc = IDCANCEL;
+            break;
+        }
+    }
+#endif
 
     if (!rc && package && package->log_file != INVALID_HANDLE_VALUE &&
         (eMessageType & 0xff000000) != INSTALLMESSAGE_PROGRESS)

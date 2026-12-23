@@ -41,10 +41,6 @@
 
 WINE_DEFAULT_DEBUG_CHANNEL(msidb);
 
-#define MSIFIELD_NULL   0
-#define MSIFIELD_INT    1
-#define MSIFIELD_WSTR   3
-#define MSIFIELD_STREAM 4
 
 static void MSI_FreeField( MSIFIELD *field )
 {

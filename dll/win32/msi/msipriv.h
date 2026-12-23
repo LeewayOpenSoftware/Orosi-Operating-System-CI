@@ -143,6 +143,11 @@ typedef struct tagMSIQUERY
 } MSIQUERY;
 
 /* maybe we can use a Variant instead of doing it ourselves? */
+#define MSIFIELD_NULL   0
+#define MSIFIELD_INT    1
+#define MSIFIELD_WSTR   3
+#define MSIFIELD_STREAM 4
+
 typedef struct tagMSIFIELD
 {
     UINT type;
@@ -493,7 +498,11 @@ typedef struct tagMSIPACKAGE
 #ifdef __REACTOS__
     unsigned char property_table_held : 1;
     unsigned char install_validated : 1;
+    unsigned char creating_dialog : 1;
     unsigned char short_file_names : 1;
+    unsigned char executing : 1;
+    unsigned char user_cancelled : 1;
+    HANDLE elevated_pipe;
 #endif
 } MSIPACKAGE;
 
@@ -647,6 +656,11 @@ typedef struct tagMSIFILE
     BOOL IsCompressed;
     MSIFILEHASHINFO hash;
     UINT disk_id;
+#ifdef __REACTOS__
+    BOOL written;
+    BOOL reported;
+    WCHAR *backup;
+#endif
 } MSIFILE;
 
 typedef struct tagMSIFILEPATCH
@@ -1097,6 +1111,7 @@ extern int msi_get_property_int( MSIDATABASE *package, LPCWSTR prop, int def );
 extern WCHAR *msi_resolve_source_folder(MSIPACKAGE *package, const WCHAR *name,
                                         MSIFOLDER **folder) __WINE_DEALLOC(free) __WINE_MALLOC;
 extern void msi_resolve_target_folder(MSIPACKAGE *package, const WCHAR *name, BOOL load_prop);
+extern void msi_change_target_folder( MSIPACKAGE *package, MSIFOLDER *folder, const WCHAR *path );
 extern WCHAR *msi_normalize_path(const WCHAR *) __WINE_DEALLOC(free) __WINE_MALLOC;
 extern WCHAR *msi_resolve_file_source(MSIPACKAGE *package,
                                       MSIFILE *file) __WINE_DEALLOC(free) __WINE_MALLOC;
@@ -1120,8 +1135,14 @@ extern UINT msi_set_last_used_source(LPCWSTR product, LPCWSTR usersid,
                         MSIINSTALLCONTEXT context, DWORD options, LPCWSTR value);
 extern UINT msi_create_empty_local_file(LPWSTR path, LPCWSTR suffix);
 #ifdef __REACTOS__
+extern void msi_set_shell_folders(MSIPACKAGE *package);
 extern BOOL msi_execute_needs_elevation(MSIPACKAGE *package);
 extern UINT msi_execute_elevated(MSIPACKAGE *package);
+extern void msi_elevated_connect(MSIPACKAGE *package);
+extern void msi_elevated_disconnect(MSIPACKAGE *package);
+extern INT msi_elevated_message(MSIPACKAGE *package, INSTALLMESSAGE type, MSIRECORD *record);
+extern BOOL msi_discard_empty_change(MSIPACKAGE *package);
+extern UINT msi_check_machine_rights(MSIPACKAGE *package, int error);
 #endif
 extern UINT msi_set_sourcedir_props(MSIPACKAGE *package, BOOL replace);
 extern MSIASSEMBLY *msi_load_assembly(MSIPACKAGE *, MSICOMPONENT *);

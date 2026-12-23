@@ -2740,6 +2740,29 @@ static UINT dialog_selection_tree( msi_dialog *dialog, MSIRECORD *rec )
     return ERROR_SUCCESS;
 }
 
+#ifdef __REACTOS__
+static void dialog_seltree_announce( msi_dialog *dialog )
+{
+    struct control *control;
+
+    LIST_FOR_EACH_ENTRY( control, &dialog->controls, struct control, entry )
+    {
+        struct msi_selection_tree_info *info;
+        NMTREEVIEWW tv;
+
+        if (control->handler != dialog_seltree_handler)
+            continue;
+        info = GetPropW( control->hwnd, L"MSIDATA" );
+        if (!info || !info->selected)
+            continue;
+        memset( &tv, 0, sizeof(tv) );
+        tv.hdr.code = TVN_SELCHANGINGW;
+        tv.itemNew.hItem = info->selected;
+        dialog_seltree_handler( dialog, control, (WPARAM)&tv );
+    }
+}
+#endif
+
 /******************** Group Box ***************************************/
 
 static UINT dialog_group_box( msi_dialog *dialog, MSIRECORD *rec )
@@ -3889,6 +3912,9 @@ static LRESULT dialog_oncreate( HWND hwnd, CREATESTRUCTW *cs )
     dialog_build_font_list( dialog );
 #endif
     dialog_fill_controls( dialog );
+#ifdef __REACTOS__
+    dialog_seltree_announce( dialog );
+#endif
     dialog_evaluate_control_conditions( dialog );
     dialog_set_tab_order( dialog, MSI_RecordGetString( rec, 8 ) );
     msiobj_release( &rec->hdr );
@@ -4148,7 +4174,13 @@ static msi_dialog *dialog_create( MSIPACKAGE *package, const WCHAR *name, msi_di
     }
     MSI_RecordSetStringW(rec, 1, name);
     MSI_RecordSetStringW(rec, 2, L"Dialog created");
+#ifdef __REACTOS__
+    package->creating_dialog = 1;
+#endif
     MSI_ProcessMessage(package, INSTALLMESSAGE_ACTIONSTART, rec);
+#ifdef __REACTOS__
+    package->creating_dialog = 0;
+#endif
     msiobj_release(&rec->hdr);
 
     return dialog;
@@ -4489,13 +4521,6 @@ static INT_PTR CALLBACK basic_ui_proc( HWND hwnd, UINT msg, WPARAM wparam, LPARA
     case WM_INITDIALOG:
         SetWindowLongPtrW( hwnd, DWLP_USER, lparam );
         return TRUE;
-    case WM_CLOSE:
-        if (!ui)
-        {
-            DestroyWindow( hwnd );
-            return TRUE;
-        }
-        break;
     case WM_COMMAND:
         if (LOWORD(wparam) == IDCANCEL && ui)
         {
@@ -4553,11 +4578,13 @@ void msi_preparing_hide( void )
 
     if (!hwnd)
         return;
+    if (GetWindowThreadProcessId( hwnd, NULL ) != GetCurrentThreadId())
+    {
+        ShowWindowAsync( hwnd, SW_HIDE );
+        return;
+    }
     preparing_hwnd = NULL;
-    if (GetWindowThreadProcessId( hwnd, NULL ) == GetCurrentThreadId())
-        DestroyWindow( hwnd );
-    else
-        PostMessageW( hwnd, WM_CLOSE, 0, 0 );
+    DestroyWindow( hwnd );
 }
 
 void msi_basic_ui_start( MSIPACKAGE *package )
@@ -4698,7 +4725,12 @@ INT msi_basic_ui_message( MSIPACKAGE *package, INSTALLMESSAGE type, MSIRECORD *r
 static UINT event_end_dialog( msi_dialog *dialog, const WCHAR *argument )
 {
     if (!wcscmp( argument, L"Exit" ))
+    {
         dialog->retval = IDCANCEL;
+#ifdef __REACTOS__
+        if (dialog->package->executing) dialog->package->user_cancelled = 1;
+#endif
+    }
     else if (!wcscmp( argument, L"Retry" ))
         dialog->retval = IDRETRY;
     else if (!wcscmp( argument, L"Ignore" ))

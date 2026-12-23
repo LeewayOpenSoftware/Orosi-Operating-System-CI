@@ -16,14 +16,30 @@
 #include "winreg.h"
 #include "winuser.h"
 #include "shellapi.h"
+#include "sddl.h"
 #include "wine/debug.h"
 #include "msi.h"
 #include "msidefs.h"
 #include "msipriv.h"
+#include "resource.h"
 
 WINE_DEFAULT_DEBUG_CHANNEL(msi);
 
-static BOOL process_needs_elevation(void)
+static BOOL uac_is_on(void)
+{
+    HKEY key;
+    DWORD lua = 1, size = sizeof(lua);
+
+    if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, L"Software\\Microsoft\\Windows\\CurrentVersion\\Policies\\System",
+                      0, KEY_QUERY_VALUE, &key))
+        return TRUE;
+    if (RegQueryValueExW(key, L"EnableLUA", NULL, NULL, (BYTE *)&lua, &size))
+        lua = 1;
+    RegCloseKey(key);
+    return lua != 0;
+}
+
+static BOOL process_is_administrator(void)
 {
     SID_IDENTIFIER_AUTHORITY nt = { SECURITY_NT_AUTHORITY };
     TOKEN_ELEVATION_TYPE type = TokenElevationTypeDefault;
@@ -32,27 +48,12 @@ static BOOL process_needs_elevation(void)
     DWORD size;
     BOOL member = FALSE;
 
-    HKEY key;
-    DWORD lua = 1, lua_size = sizeof(lua);
-
-    /* without UAC, "run as" keeps the user's token */
-    if (!RegOpenKeyExW(HKEY_LOCAL_MACHINE, L"Software\\Microsoft\\Windows\\CurrentVersion\\Policies\\System",
-                       0, KEY_QUERY_VALUE, &key))
-    {
-        if (RegQueryValueExW(key, L"EnableLUA", NULL, NULL, (BYTE *)&lua, &lua_size))
-            lua = 1;
-        RegCloseKey(key);
-        if (!lua)
-            return FALSE;
-    }
     if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token))
-        return FALSE;
+        return TRUE;
     if (!GetTokenInformation(token, TokenElevationType, &type, sizeof(type), &size))
         type = TokenElevationTypeDefault;
     CloseHandle(token);
     if (type == TokenElevationTypeLimited)
-        return TRUE;
-    if (type == TokenElevationTypeFull)
         return FALSE;
     if (AllocateAndInitializeSid(&nt, 2, SECURITY_BUILTIN_DOMAIN_RID, DOMAIN_ALIAS_RID_ADMINS,
                                  0, 0, 0, 0, 0, 0, &admins))
@@ -61,7 +62,7 @@ static BOOL process_needs_elevation(void)
             member = FALSE;
         FreeSid(admins);
     }
-    return !member;
+    return member;
 }
 
 BOOL msi_execute_needs_elevation(MSIPACKAGE *package)
@@ -70,7 +71,46 @@ BOOL msi_execute_needs_elevation(MSIPACKAGE *package)
         return FALSE;
     if (!msi_get_property_int(package->db, L"ALLUSERS", 0))
         return FALSE;
-    return process_needs_elevation();
+    /* without UAC, "run as" keeps the user's token */
+    return uac_is_on() && !process_is_administrator();
+}
+
+BOOL msi_discard_empty_change(MSIPACKAGE *package)
+{
+    MSIFEATURE *feature;
+    MSICOMPONENT *comp;
+    WCHAR *reinstall = msi_dup_property(package->db, L"REINSTALL");
+    BOOL repair = reinstall && *reinstall;
+
+    free(reinstall);
+    if (repair || package->Context != MSIINSTALLCONTEXT_MACHINE || process_is_administrator())
+        return FALSE;
+
+    LIST_FOR_EACH_ENTRY(feature, &package->features, MSIFEATURE, entry)
+    {
+        if (feature->ActionRequest != INSTALLSTATE_UNKNOWN && feature->ActionRequest != feature->Installed)
+            return FALSE;
+    }
+    LIST_FOR_EACH_ENTRY(feature, &package->features, MSIFEATURE, entry)
+        feature->Action = feature->ActionRequest = INSTALLSTATE_UNKNOWN;
+    LIST_FOR_EACH_ENTRY(comp, &package->components, MSICOMPONENT, entry)
+        comp->Action = comp->ActionRequest = INSTALLSTATE_UNKNOWN;
+    return TRUE;
+}
+
+UINT msi_check_machine_rights(MSIPACKAGE *package, int error)
+{
+    MSIRECORD *record;
+
+    if (package->Context != MSIINSTALLCONTEXT_MACHINE || process_is_administrator())
+        return ERROR_SUCCESS;
+    if ((record = MSI_CreateRecord(1)))
+    {
+        MSI_RecordSetInteger(record, 1, error);
+        MSI_ProcessMessage(package, INSTALLMESSAGE_ERROR | MB_OK, record);
+        msiobj_release(&record->hdr);
+    }
+    return ERROR_INSTALL_FAILURE;
 }
 
 struct command
@@ -214,18 +254,264 @@ static void log_lua(MSIPACKAGE *package, const WCHAR *text, DWORD value)
     msiobj_release(&record->hdr);
 }
 
-static DWORD wait_painting(HANDLE process)
+#define PIPE_PREFIX       L"\\\\.\\pipe\\MsiLua"
+#define MAX_MESSAGE_CHARS 0x10000
+#define MAX_FIELDS        32
+
+struct message_header
 {
-    MSG msg;
+    DWORD type;
+    DWORD fields;
+    DWORD chars;
+};
+
+struct message_field
+{
+    DWORD kind;
+    INT value;    /* the number, or the characters of the string without its end */
+};
+
+struct message
+{
+    struct message_header header;
+    struct message_field fields[MAX_FIELDS];
+};
+
+static BOOL message_is_passed(INSTALLMESSAGE type)
+{
+    switch (type & 0xff000000)
+    {
+    case INSTALLMESSAGE_FATALEXIT:
+    case INSTALLMESSAGE_ERROR:
+    case INSTALLMESSAGE_WARNING:
+    case INSTALLMESSAGE_USER:
+    case INSTALLMESSAGE_OUTOFDISKSPACE:
+    case INSTALLMESSAGE_ACTIONSTART:
+    case INSTALLMESSAGE_ACTIONDATA:
+    case INSTALLMESSAGE_PROGRESS:
+    case INSTALLMESSAGE_COMMONDATA:
+        return TRUE;
+    default:
+        return FALSE;
+    }
+}
+
+/* the wizard is not trusted: it only names the pipe, which must be a local one of this kind */
+void msi_elevated_connect(MSIPACKAGE *package)
+{
+    WCHAR *name = msi_dup_property(package->db, L"MSILUAPIPE");
+
+    if (!name)
+        return;
+    if ((package->ui_level & INSTALLUILEVEL_MASK) == INSTALLUILEVEL_NONE &&
+        !wcsncmp(name, PIPE_PREFIX, ARRAY_SIZE(PIPE_PREFIX) - 1) && !wcschr(name + ARRAY_SIZE(PIPE_PREFIX) - 1, '\\'))
+    {
+        package->elevated_pipe = CreateFileW(name, GENERIC_READ | GENERIC_WRITE, 0, NULL, OPEN_EXISTING,
+                                             SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION, NULL);
+        if (package->elevated_pipe == INVALID_HANDLE_VALUE)
+            WARN("no connection to the wizard: %lu\n", GetLastError());
+        else
+            package->executing = 1;
+    }
+    free(name);
+}
+
+void msi_elevated_disconnect(MSIPACKAGE *package)
+{
+    if (package->elevated_pipe && package->elevated_pipe != INVALID_HANDLE_VALUE)
+        CloseHandle(package->elevated_pipe);
+    package->elevated_pipe = INVALID_HANDLE_VALUE;
+}
+
+static BOOL pipe_transfer(HANDLE pipe, void *data, DWORD size, BOOL write)
+{
+    BYTE *p = data;
+    DWORD done;
+
+    while (size)
+    {
+        if (!(write ? WriteFile(pipe, p, size, &done, NULL) : ReadFile(pipe, p, size, &done, NULL)) || !done)
+            return FALSE;
+        p += done;
+        size -= done;
+    }
+    return TRUE;
+}
+
+INT msi_elevated_message(MSIPACKAGE *package, INSTALLMESSAGE type, MSIRECORD *record)
+{
+    struct message *msg;
+    WCHAR *text;
+    INT reply = 0;
+    UINT i;
+
+    if (!message_is_passed(type) || record->count >= MAX_FIELDS ||
+        !(msg = calloc(1, sizeof(*msg) + MAX_MESSAGE_CHARS * sizeof(WCHAR))))
+        return 0;
+    text = (WCHAR *)(msg + 1);
+    msg->header.type = type;
+    msg->header.fields = record->count + 1;
+    for (i = 0; i <= record->count; i++)
+    {
+        const WCHAR *str;
+        DWORD len;
+
+        msg->fields[i].kind = MSIFIELD_NULL;
+        if (record->fields[i].type == MSIFIELD_INT)
+        {
+            msg->fields[i].kind = MSIFIELD_INT;
+            msg->fields[i].value = record->fields[i].u.iVal;
+        }
+        else if (record->fields[i].type == MSIFIELD_WSTR && (str = MSI_RecordGetString(record, i)))
+        {
+            len = min(lstrlenW(str), MAX_MESSAGE_CHARS - msg->header.chars);
+            memcpy(text + msg->header.chars, str, len * sizeof(WCHAR));
+            msg->fields[i].kind = MSIFIELD_WSTR;
+            msg->fields[i].value = len;
+            msg->header.chars += len;
+        }
+    }
+    if (!pipe_transfer(package->elevated_pipe, msg, sizeof(*msg) + msg->header.chars * sizeof(WCHAR), TRUE) ||
+        !pipe_transfer(package->elevated_pipe, &reply, sizeof(reply), FALSE))
+    {
+        WARN("the wizard is gone: %lu\n", GetLastError());
+        msi_elevated_disconnect(package);
+        reply = 0;
+    }
+    free(msg);
+    return reply;
+}
+
+static BOOL pump_until(HANDLE process, HANDLE event)
+{
+    HANDLE handles[2] = { process, event };
+    DWORD count = event ? 2 : 1;
 
     for (;;)
     {
-        DWORD r = MsgWaitForMultipleObjects(1, &process, FALSE, INFINITE, QS_PAINT);
-        if (r != WAIT_OBJECT_0 + 1)
-            return r;
-        while (PeekMessageW(&msg, NULL, 0, 0, PM_REMOVE | PM_QS_PAINT))
+        DWORD r = MsgWaitForMultipleObjectsEx(count, handles, INFINITE, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+        MSG msg;
+
+        if (r != WAIT_OBJECT_0 + count)
+            return r == WAIT_OBJECT_0 + 1;
+        while (PeekMessageW(&msg, NULL, 0, 0, PM_REMOVE))
+        {
+            TranslateMessage(&msg);
             DispatchMessageW(&msg);
+        }
+        msi_dialog_check_messages(NULL);
     }
+}
+
+static BOOL pipe_receive(HANDLE pipe, OVERLAPPED *ov, HANDLE process, void *data, DWORD size)
+{
+    BYTE *p = data;
+    DWORD done;
+
+    while (size)
+    {
+        if (!ReadFile(pipe, p, size, NULL, ov))
+        {
+            if (GetLastError() != ERROR_IO_PENDING)
+                return FALSE;
+            if (!pump_until(process, ov->hEvent))
+                CancelIo(pipe);
+        }
+        if (!GetOverlappedResult(pipe, ov, &done, TRUE) || !done)
+            return FALSE;
+        p += done;
+        size -= done;
+    }
+    return TRUE;
+}
+
+static BOOL show_message(MSIPACKAGE *package, struct message *msg, const WCHAR *text, INT *reply)
+{
+    MSIRECORD *record;
+    DWORD i, used = 0;
+
+    if (!message_is_passed(msg->header.type) || !(record = MSI_CreateRecord(msg->header.fields - 1)))
+        return FALSE;
+    for (i = 0; i < msg->header.fields; i++)
+    {
+        struct message_field *field = &msg->fields[i];
+
+        if (field->kind == MSIFIELD_INT)
+            MSI_RecordSetInteger(record, i, field->value);
+        else if (field->kind == MSIFIELD_WSTR)
+        {
+            WCHAR *str;
+
+            if (field->value < 0 || field->value > msg->header.chars - used ||
+                !(str = malloc((field->value + 1) * sizeof(WCHAR))))
+                break;
+            memcpy(str, text + used, field->value * sizeof(WCHAR));
+            str[field->value] = 0;
+            used += field->value;
+            MSI_RecordSetStringW(record, i, str);
+            free(str);
+        }
+    }
+    *reply = i == msg->header.fields ? MSI_ProcessMessageVerbatim(package, msg->header.type, record) : 0;
+    msiobj_release(&record->hdr);
+    return i == msg->header.fields;
+}
+
+static HANDLE create_message_pipe(WCHAR *name, SIZE_T size)
+{
+    SECURITY_ATTRIBUTES sa = { sizeof(sa) };
+    HANDLE pipe;
+    GUID guid;
+    WCHAR id[40];
+
+    if (FAILED(CoCreateGuid(&guid)) || !StringFromGUID2(&guid, id, ARRAY_SIZE(id)) ||
+        !ConvertStringSecurityDescriptorToSecurityDescriptorW(L"D:P(A;;GA;;;OW)(A;;GA;;;BA)(A;;GA;;;SY)",
+                                                              SDDL_REVISION_1, &sa.lpSecurityDescriptor, NULL))
+        return INVALID_HANDLE_VALUE;
+    swprintf(name, size, L"%s%s", PIPE_PREFIX, id);
+    pipe = CreateNamedPipeW(name, PIPE_ACCESS_DUPLEX | FILE_FLAG_OVERLAPPED | FILE_FLAG_FIRST_PIPE_INSTANCE,
+                            PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS,
+                            1, 0x4000, 0x4000, 0, &sa);
+    LocalFree(sa.lpSecurityDescriptor);
+    return pipe;
+}
+
+static void serve_messages(MSIPACKAGE *package, HANDLE process, HANDLE pipe)
+{
+    OVERLAPPED ov = { 0 };
+    struct message *msg = NULL;
+    BOOL connected = FALSE;
+    DWORD done;
+    INT reply;
+
+    if ((ov.hEvent = CreateEventW(NULL, TRUE, FALSE, NULL)) && pipe != INVALID_HANDLE_VALUE &&
+        (msg = malloc(sizeof(*msg) + MAX_MESSAGE_CHARS * sizeof(WCHAR))))
+    {
+        connected = ConnectNamedPipe(pipe, &ov) || GetLastError() == ERROR_PIPE_CONNECTED;
+        if (!connected && GetLastError() == ERROR_IO_PENDING)
+        {
+            if (!pump_until(process, ov.hEvent))
+                CancelIo(pipe);
+            connected = GetOverlappedResult(pipe, &ov, &done, TRUE);
+        }
+    }
+    while (connected && pipe_receive(pipe, &ov, process, msg, sizeof(*msg)))
+    {
+        if (msg->header.fields < 1 || msg->header.fields > MAX_FIELDS || msg->header.chars > MAX_MESSAGE_CHARS ||
+            !pipe_receive(pipe, &ov, process, msg + 1, msg->header.chars * sizeof(WCHAR)) ||
+            !show_message(package, msg, (WCHAR *)(msg + 1), &reply))
+            break;
+        if (!WriteFile(pipe, &reply, sizeof(reply), NULL, &ov) && GetLastError() != ERROR_IO_PENDING)
+            break;
+        if (!GetOverlappedResult(pipe, &ov, &done, TRUE))
+            break;
+    }
+    if (pipe != INVALID_HANDLE_VALUE)
+        CloseHandle(pipe);
+    pump_until(process, NULL);
+    free(msg);
+    if (ov.hEvent)
+        CloseHandle(ov.hEvent);
 }
 
 UINT msi_execute_elevated(MSIPACKAGE *package)
@@ -233,8 +519,8 @@ UINT msi_execute_elevated(MSIPACKAGE *package)
     SHELLEXECUTEINFOW info = { sizeof(info) };
     struct command cmd = { NULL, 0, 0, FALSE }, props = { NULL, 0, 0, FALSE };
     struct property_walk walk = { package, &props, FALSE };
-    WCHAR exe[MAX_PATH], tmpdir[MAX_PATH], file[MAX_PATH], *database;
-    HANDLE handle;
+    WCHAR exe[MAX_PATH], tmpdir[MAX_PATH], file[MAX_PATH], pipe_name[64], *database;
+    HANDLE handle, pipe;
     DWORD written;
     MSIQUERY *view;
     DWORD code = ERROR_INSTALL_FAILURE;
@@ -273,6 +559,13 @@ UINT msi_execute_elevated(MSIPACKAGE *package)
         append_feature_list(&props, package, L"ADVERTISE", INSTALLSTATE_ADVERTISED);
         append_feature_list(&props, package, L"REMOVE", INSTALLSTATE_ABSENT);
     }
+    pipe = create_message_pipe(pipe_name, ARRAY_SIZE(pipe_name));
+    if (pipe != INVALID_HANDLE_VALUE)
+    {
+        command_append(&props, L" MSILUAPIPE=\"");
+        command_append(&props, pipe_name);
+        command_append(&props, L"\"");
+    }
     command_append(&props, L"");
 
     file[0] = 0;
@@ -292,6 +585,8 @@ UINT msi_execute_elevated(MSIPACKAGE *package)
             DeleteFileW(file);
         free(cmd.text);
         log_lua(package, L"The settled state could not be written", GetLastError());
+        if (pipe != INVALID_HANDLE_VALUE)
+            CloseHandle(pipe);
         return ERROR_INSTALL_FAILURE;
     }
     command_append(&cmd, L" MSILUAFILE=\"");
@@ -302,6 +597,8 @@ UINT msi_execute_elevated(MSIPACKAGE *package)
     {
         DeleteFileW(file);
         free(cmd.text);
+        if (pipe != INVALID_HANDLE_VALUE)
+            CloseHandle(pipe);
         return ERROR_INSTALL_FAILURE;
     }
 
@@ -318,15 +615,19 @@ UINT msi_execute_elevated(MSIPACKAGE *package)
         DeleteFileW(file);
         WARN("elevation failed: %lu\n", error);
         log_lua(package, L"Elevation failed with error", error);
+        if (pipe != INVALID_HANDLE_VALUE)
+            CloseHandle(pipe);
         return error == ERROR_CANCELLED ? ERROR_INSTALL_USEREXIT : ERROR_INSTALL_FAILURE;
     }
     free(cmd.text);
     if (!info.hProcess)
     {
         DeleteFileW(file);
+        if (pipe != INVALID_HANDLE_VALUE)
+            CloseHandle(pipe);
         return ERROR_INSTALL_FAILURE;
     }
-    wait_painting(info.hProcess);
+    serve_messages(package, info.hProcess, pipe);
     DeleteFileW(file);
     if (!GetExitCodeProcess(info.hProcess, &code))
         code = ERROR_INSTALL_FAILURE;

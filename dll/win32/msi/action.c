@@ -1018,6 +1018,64 @@ static LPWSTR folder_split_path(LPWSTR p, WCHAR ch)
     return p+1;
 }
 
+#ifdef __REACTOS__
+struct file_index
+{
+    UINT count;
+    MSIFILE **files;
+};
+
+static int __cdecl compare_files(const void *left, const void *right)
+{
+    return wcscmp((*(MSIFILE *const *)left)->File, (*(MSIFILE *const *)right)->File);
+}
+
+static UINT load_file_hash(MSIRECORD *row, void *param)
+{
+    struct file_index *index = param;
+    MSIFILE key, *wanted = &key, **found;
+
+    if (!(key.File = (WCHAR *)MSI_RecordGetString(row, 1)))
+        return ERROR_SUCCESS;
+    if (!(found = bsearch(&wanted, index->files, index->count, sizeof(*index->files), compare_files)))
+        return ERROR_SUCCESS;
+
+    (*found)->hash.dwFileHashInfoSize = sizeof(MSIFILEHASHINFO);
+    (*found)->hash.dwData[0] = MSI_RecordGetInteger(row, 3);
+    (*found)->hash.dwData[1] = MSI_RecordGetInteger(row, 4);
+    (*found)->hash.dwData[2] = MSI_RecordGetInteger(row, 5);
+    (*found)->hash.dwData[3] = MSI_RecordGetInteger(row, 6);
+    return ERROR_SUCCESS;
+}
+
+/* one pass over the table: a query for each file is quadratic, and packages have 20000 files */
+static UINT load_all_file_hashes(MSIPACKAGE *package)
+{
+    struct file_index index = { 0 };
+    MSIQUERY *view;
+    MSIFILE *file;
+    UINT i = 0;
+
+    if (list_empty(&package->files) ||
+        MSI_DatabaseOpenViewW(package->db, L"SELECT * FROM `MsiFileHash`", &view) != ERROR_SUCCESS)
+        return ERROR_SUCCESS;
+
+    index.count = list_count(&package->files);
+    if (!(index.files = malloc(index.count * sizeof(*index.files))))
+    {
+        msiobj_release(&view->hdr);
+        return ERROR_OUTOFMEMORY;
+    }
+    LIST_FOR_EACH_ENTRY(file, &package->files, MSIFILE, entry)
+        index.files[i++] = file;
+    qsort(index.files, index.count, sizeof(*index.files), compare_files);
+
+    MSI_IterateRecords(view, NULL, load_file_hash, &index);
+    msiobj_release(&view->hdr);
+    free(index.files);
+    return ERROR_SUCCESS;
+}
+#else
 static UINT load_file_hash(MSIPACKAGE *package, MSIFILE *file)
 {
     MSIQUERY *view = NULL;
@@ -1049,6 +1107,7 @@ done:
     if (row) msiobj_release(&row->hdr);
     return r;
 }
+#endif
 
 static UINT load_file_disk_id( MSIPACKAGE *package, MSIFILE *file )
 {
@@ -1121,7 +1180,9 @@ static UINT load_file(MSIRECORD *row, LPVOID param)
     }
     else file->IsCompressed = package->WordCount & msidbSumInfoSourceTypeCompressed;
 
+#ifndef __REACTOS__
     load_file_hash(package, file);
+#endif
     load_file_disk_id(package, file);
 
     TRACE("File loaded (file %s sequence %u)\n", debugstr_w(file->File), file->Sequence);
@@ -1144,6 +1205,10 @@ static UINT load_all_files(MSIPACKAGE *package)
 
     rc = MSI_IterateRecords(view, NULL, load_file, package);
     msiobj_release(&view->hdr);
+#ifdef __REACTOS__
+    if (rc == ERROR_SUCCESS)
+        rc = load_all_file_hashes(package);
+#endif
     return rc;
 }
 
@@ -1468,6 +1533,13 @@ static UINT execute_script( MSIPACKAGE *package, UINT script )
     UINT i, rc = ERROR_SUCCESS;
 
     TRACE("executing script %u\n", script);
+
+#ifdef __REACTOS__
+    if (script == SCRIPT_INSTALL && package->script_actions_count[script] &&
+        !msi_get_property_int(package->db, L"Installed", 0) &&
+        (rc = msi_check_machine_rights(package, MSIERR_INSTALLNOTADMIN)))
+        return rc;
+#endif
 
     package->script = script;
 
@@ -2316,6 +2388,53 @@ static ULONGLONG get_volume_space_required( MSIPACKAGE *package )
     return ret;
 }
 
+#ifdef __REACTOS__
+static WCHAR *get_installed_folder( MSIPACKAGE *package, const WCHAR *directory )
+{
+    MSICOMPONENT *comp;
+    WCHAR *path, *end;
+    INSTALLSTATE state;
+    DWORD len;
+
+    LIST_FOR_EACH_ENTRY( comp, &package->components, MSICOMPONENT, entry )
+    {
+        if (!comp->ComponentId || !comp->Directory || wcscmp( comp->Directory, directory )) continue;
+        if (comp->Installed != INSTALLSTATE_LOCAL && comp->Installed != INSTALLSTATE_ABSENT) continue;
+        if (comp->Attributes & (msidbComponentAttributesRegistryKeyPath | msidbComponentAttributesODBCDataSource)) continue;
+        if (msi_is_global_assembly( comp )) continue;
+
+        len = 0;
+        state = MsiGetComponentPathW( package->ProductCode, comp->ComponentId, NULL, &len );
+        if ((state != INSTALLSTATE_LOCAL && state != INSTALLSTATE_ABSENT) || !len) continue;
+        if (!(path = malloc( ++len * sizeof(WCHAR) ))) return NULL;
+        MsiGetComponentPathW( package->ProductCode, comp->ComponentId, path, &len );
+        if (path[0] && path[1] == ':' && path[2] == '\\' && (end = wcsrchr( path, '\\' )))
+        {
+            end[1] = 0;
+            return path;
+        }
+        free( path );
+    }
+    return NULL;
+}
+
+static void use_installed_folders( MSIPACKAGE *package, const WCHAR *directory )
+{
+    MSIFOLDER *folder = msi_get_loaded_folder( package, directory );
+    FolderList *fl;
+    WCHAR *path;
+
+    if (!folder) return;
+    if ((path = get_installed_folder( package, directory )))
+    {
+        msi_change_target_folder( package, folder, path );
+        free( path );
+    }
+    LIST_FOR_EACH_ENTRY( fl, &folder->children, FolderList, entry )
+        use_installed_folders( package, fl->folder->Directory );
+}
+#endif
+
 static UINT ACTION_CostFinalize(MSIPACKAGE *package)
 {
     MSICOMPONENT *comp;
@@ -2342,6 +2461,11 @@ static UINT ACTION_CostFinalize(MSIPACKAGE *package)
     /* read components states from the registry */
     ACTION_GetComponentInstallStates(package);
     ACTION_GetFeatureInstallStates(package);
+
+#ifdef __REACTOS__
+    if (msi_get_property_int( package->db, L"Installed", 0 ))
+        use_installed_folders( package, L"TARGETDIR" );
+#endif
 
     if (!process_overrides( package, msi_get_property_int( package->db, L"INSTALLLEVEL", 1 ) ))
     {
@@ -3188,6 +3312,11 @@ static UINT ACTION_RemoveRegistryValues( MSIPACKAGE *package )
 
 static UINT ACTION_InstallInitialize(MSIPACKAGE *package)
 {
+#ifdef __REACTOS__
+    /* a request that changes nothing needs no rights */
+    if (msi_get_property_int( package->db, L"Installed", 0 ) && !msi_discard_empty_change(package))
+        return msi_check_machine_rights(package, MSIERR_REMOVENOTADMIN);
+#endif
     return ERROR_SUCCESS;
 }
 
@@ -5647,11 +5776,16 @@ static UINT ACTION_ExecuteAction(MSIPACKAGE *package)
         /* Perform the installation. Always use the ExecuteSequence. */
         package->InWhatSequence |= SEQUENCE_EXEC;
 #ifdef __REACTOS__
+        package->executing = 1;
         if (!wcscmp(action, L"INSTALL") && msi_execute_needs_elevation(package))
             rc = msi_execute_elevated(package);
         else
 #endif
         rc = ACTION_ProcessExecSequence(package, exec_sequence);
+#ifdef __REACTOS__
+        package->executing = 0;
+        package->user_cancelled = 0;
+#endif
 
         /* Send return value and INSTALLEND. */
 #ifdef __REACTOS__
@@ -8275,6 +8409,9 @@ UINT MSI_InstallPackage( MSIPACKAGE *package, LPCWSTR szPackagePath,
     msi_parse_command_line( package, szCommandLine, FALSE );
     msi_adjust_privilege_properties( package );
     msi_set_context( package );
+#ifdef __REACTOS__
+    msi_set_shell_folders( package );
+#endif
 
     productcode = msi_dup_property( package->db, L"ProductCode" );
     if (wcsicmp( productcode, package->ProductCode ))
@@ -8292,6 +8429,7 @@ UINT MSI_InstallPackage( MSIPACKAGE *package, LPCWSTR szPackagePath,
     }
 
 #ifdef __REACTOS__
+    msi_elevated_connect( package );
     msi_basic_ui_start( package );
 #endif
     rc = ACTION_PerformAction(package, action);
@@ -8304,7 +8442,15 @@ UINT MSI_InstallPackage( MSIPACKAGE *package, LPCWSTR szPackagePath,
     if (rc == ERROR_SUCCESS)
         ACTION_PerformEndAction(package, action, -1);
     else if (rc == ERROR_INSTALL_USEREXIT)
+#ifdef __REACTOS__
+    {
         ACTION_PerformEndAction(package, action, -2);
+        if (!msi_get_property_int( package->db, L"RollbackDisabled", 0 ))
+            package->need_rollback = TRUE;
+    }
+#else
+        ACTION_PerformEndAction(package, action, -2);
+#endif
     else if (rc == ERROR_INSTALL_SUSPEND)
         ACTION_PerformEndAction(package, action, -4);
     else  /* failed */

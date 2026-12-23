@@ -1281,6 +1281,19 @@ static UINT HANDLE_CustomType18( MSIPACKAGE *package, const WCHAR *source, const
     return wait_process_handle( package, type, handle, action );
 }
 
+#ifdef __REACTOS__
+static void show_error_text( MSIPACKAGE *package, const WCHAR *text )
+{
+    MSIRECORD *record = MSI_CreateRecord( 2 );
+
+    if (!record) return;
+    MSI_RecordSetStringW( record, 0, L"[2]" );
+    MSI_RecordSetStringW( record, 2, text );
+    MSI_ProcessMessage( package, INSTALLMESSAGE_ERROR | MB_OK, record );
+    msiobj_release( &record->hdr );
+}
+#endif
+
 static UINT HANDLE_CustomType19( MSIPACKAGE *package, const WCHAR *source, const WCHAR *target,
                                  INT type, const WCHAR *action )
 {
@@ -1294,18 +1307,18 @@ static UINT HANDLE_CustomType19( MSIPACKAGE *package, const WCHAR *source, const
     if( row )
     {
         LPCWSTR error = MSI_RecordGetString( row, 1 );
-        if ((package->ui_level & INSTALLUILEVEL_MASK) != INSTALLUILEVEL_NONE)
 #ifdef __REACTOS__
-            msi_basic_ui_message_box( package, error, MB_OK );
+        show_error_text( package, error );
 #else
+        if ((package->ui_level & INSTALLUILEVEL_MASK) != INSTALLUILEVEL_NONE)
             MessageBoxW( NULL, error, NULL, MB_OK );
 #endif
         msiobj_release( &row->hdr );
     }
-    else if ((package->ui_level & INSTALLUILEVEL_MASK) != INSTALLUILEVEL_NONE)
 #ifdef __REACTOS__
-        msi_basic_ui_message_box( package, deformated, MB_OK );
+    else show_error_text( package, deformated );
 #else
+    else if ((package->ui_level & INSTALLUILEVEL_MASK) != INSTALLUILEVEL_NONE)
         MessageBoxW( NULL, deformated, NULL, MB_OK );
 #endif
 

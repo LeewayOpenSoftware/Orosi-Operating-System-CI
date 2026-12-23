@@ -557,7 +557,7 @@ end:
     return rc;
 }
 
-static void set_target_path( MSIPACKAGE *package, MSIFOLDER *folder, const WCHAR *path )
+void msi_change_target_folder( MSIPACKAGE *package, MSIFOLDER *folder, const WCHAR *path )
 {
     FolderList *fl;
     MSIFOLDER *child;
@@ -596,7 +596,7 @@ UINT MSI_SetTargetPathW( MSIPACKAGE *package, LPCWSTR szFolder, LPCWSTR szFolder
     }
     if (!(folder = msi_get_loaded_folder( package, szFolder ))) return ERROR_DIRECTORY;
 
-    set_target_path( package, folder, szFolderPath );
+    msi_change_target_folder( package, folder, szFolderPath );
 
     LIST_FOR_EACH_ENTRY( file, &package->files, MSIFILE, entry )
     {

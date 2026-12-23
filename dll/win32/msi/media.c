@@ -424,6 +424,9 @@ static INT_PTR cabinet_copy_file(FDINOTIFICATIONTYPE fdint,
         /* We're not extracting this file, so free the filename. */
         free(data->curfile);
         data->curfile = NULL;
+#ifdef __REACTOS__
+        if (data->package->user_cancelled) return -1;
+#endif
         goto done;
     }
 
