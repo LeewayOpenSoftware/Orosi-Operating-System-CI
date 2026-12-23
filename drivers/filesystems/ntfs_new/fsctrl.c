@@ -1542,7 +1542,10 @@ NtfsFlushVolume(
                 TRUE) &&
             NT_SUCCESS(Status))
         {
-            Status = STATUS_USER_MAPPED_FILE;
+            DPRINT1("Volume purge: file 0x%I64x is mapped\n", Streams[Index]->FileReference);
+            /* Smss and autochk run from the boot volume: their images stay mapped while it is checked */
+            if (!NtfsIsVolumeInBootExecuteWindow(VolCB))
+                Status = STATUS_USER_MAPPED_FILE;
         }
 
         NtfsDereferenceStreamContext(VolCB,
@@ -1702,6 +1705,7 @@ NtfsLockOrUnlockVolume(
 
         if (!NT_SUCCESS(Status))
         {
+            DPRINT1("Volume lock failed: 0x%lx\n", Status);
             FsRtlNotifyVolumeEvent(
                 FileObject,
                 FSRTL_VOLUME_LOCK_FAILED);
