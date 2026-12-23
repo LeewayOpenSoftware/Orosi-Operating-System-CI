@@ -96,6 +96,8 @@ STRINGTABLE
 #ifdef __REACTOS__
     IDS_ERR_RESTARTSUSPENDED "Configuring [2] cannot be completed until you restart your system. To restart now and resume configuration click Yes, or click No to stop this configuration."
     IDS_ERR_RESTARTREQUIRED "For the configuration changes made to [2] to take effect you must restart your system. To restart now click Yes, or click No if you plan to manually restart at a later time."
+    IDS_ERR_REMOVENOTADMIN "You must be an administrator to remove this application. Log on as an administrator and try again."
+    IDS_ERR_INSTALLNOTADMIN "You do not have sufficient privileges to complete this installation for all users of this computer. Log on as an administrator and try again."
 #endif
 }
 

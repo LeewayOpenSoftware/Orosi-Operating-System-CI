@@ -84,66 +84,6 @@ static inline InternetShortcut* impl_from_IPropertySetStorage(IPropertySetStorag
     return CONTAINING_RECORD(iface, InternetShortcut, IPropertySetStorage_iface);
 }
 
-static BOOL run_winemenubuilder( const WCHAR *args )
-{
-    static const WCHAR menubuilder[] = L"\\winemenubuilder.exe";
-    LONG len;
-    LPWSTR buffer;
-    STARTUPINFOW si;
-    PROCESS_INFORMATION pi;
-    BOOL ret;
-    WCHAR app[MAX_PATH];
-    void *redir;
-
-    GetSystemDirectoryW( app, MAX_PATH - ARRAY_SIZE( menubuilder ));
-    lstrcatW( app, menubuilder );
-
-    len = (lstrlenW( app ) + lstrlenW( args ) + 1) * sizeof(WCHAR);
-    buffer = malloc( len );
-    if( !buffer )
-        return FALSE;
-
-    lstrcpyW( buffer, app );
-    lstrcatW( buffer, args );
-
-    TRACE("starting %s\n",debugstr_w(buffer));
-
-    memset(&si, 0, sizeof(si));
-    si.cb = sizeof(si);
-
-    Wow64DisableWow64FsRedirection( &redir );
-    ret = CreateProcessW( app, buffer, NULL, NULL, FALSE, DETACHED_PROCESS, NULL, NULL, &si, &pi );
-    Wow64RevertWow64FsRedirection( redir );
-
-    free( buffer );
-
-    if (ret)
-    {
-        CloseHandle( pi.hProcess );
-        CloseHandle( pi.hThread );
-    }
-
-    return ret;
-}
-
-static BOOL StartLinkProcessor( LPCOLESTR szLink )
-{
-    static const WCHAR szFormat[] = L" -w -u \"%s\"";
-    LONG len;
-    LPWSTR buffer;
-    BOOL ret;
-
-    len = sizeof(szFormat) + lstrlenW( szLink ) * sizeof(WCHAR);
-    buffer = malloc( len );
-    if( !buffer )
-        return FALSE;
-
-    swprintf( buffer, len / sizeof(WCHAR), szFormat, szLink );
-    ret = run_winemenubuilder( buffer );
-    free( buffer );
-    return ret;
-}
-
 /* interface functions */
 
 static HRESULT Unknown_QueryInterface(InternetShortcut *This, REFIID riid, PVOID *ppvObject)
@@ -723,7 +663,6 @@ static HRESULT WINAPI PersistFile_Save(IPersistFile *pFile, LPCOLESTR pszFileNam
 #endif
             if (pszFileName == NULL || fRemember)
                 This->isDirty = FALSE;
-            StartLinkProcessor(pszFileName);
         }
         else
             hr = E_FAIL;

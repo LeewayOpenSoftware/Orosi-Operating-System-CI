@@ -44,6 +44,9 @@
 #include "winreg.h"
 #include "shlwapi.h"
 #include "patchapi.h"
+#ifdef __REACTOS__
+#include "sddl.h"
+#endif
 #include "wine/debug.h"
 
 WINE_DEFAULT_DEBUG_CHANNEL(msi);
@@ -415,6 +418,80 @@ static void schedule_install_files(MSIPACKAGE *package)
     }
 }
 
+#ifdef __REACTOS__
+static WCHAR *create_backup_file( MSIPACKAGE *package )
+{
+    PSECURITY_DESCRIPTOR sd;
+    WCHAR path[MAX_PATH];
+    BOOL ret;
+
+    if (msi_create_empty_local_file( path, L".rbf" ) != ERROR_SUCCESS)
+        return msi_create_temp_file( package->db );
+
+    if (!ConvertStringSecurityDescriptorToSecurityDescriptorW( L"D:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;FA;;;OW)",
+                                                               SDDL_REVISION_1, &sd, NULL ))
+        ret = FALSE;
+    else
+    {
+        ret = SetFileSecurityW( path, DACL_SECURITY_INFORMATION, sd );
+        LocalFree( sd );
+    }
+    if (!ret)
+    {
+        DeleteFileW( path );
+        return NULL;
+    }
+    return wcsdup( path );
+}
+
+static BOOL prepare_file_rollback( MSIPACKAGE *package, MSIFILE *file )
+{
+    if (file->written || package->need_rollback || msi_get_property_int( package->db, L"RollbackDisabled", 0 ))
+        return TRUE;
+
+    if (msi_get_file_attributes( package, file->TargetPath ) != INVALID_FILE_ATTRIBUTES)
+    {
+        if (!(file->backup = create_backup_file( package ))) return FALSE;
+        if (!msi_copy_file( package, file->TargetPath, file->backup, FALSE ))
+        {
+            WARN( "failed to back up %s (%lu)\n", debugstr_w(file->TargetPath), GetLastError() );
+            DeleteFileW( file->backup );
+            free( file->backup );
+            file->backup = NULL;
+            return FALSE;
+        }
+    }
+    file->written = TRUE;
+    return TRUE;
+}
+
+static void rollback_file( MSIPACKAGE *package, MSIFILE *file )
+{
+    DWORD attrs;
+
+    if (!file->written) return;
+    file->written = FALSE;
+
+    if (!file->backup)
+    {
+        msi_set_file_attributes( package, file->TargetPath, FILE_ATTRIBUTE_NORMAL );
+        if (!msi_delete_file( package, file->TargetPath ))
+            WARN( "failed to delete %s (%lu)\n", debugstr_w(file->TargetPath), GetLastError() );
+        file->state = msifs_missing;
+        return;
+    }
+
+    attrs = GetFileAttributesW( file->backup );
+    msi_set_file_attributes( package, file->TargetPath, FILE_ATTRIBUTE_NORMAL );
+    if (!msi_copy_file( package, file->backup, file->TargetPath, FALSE ))
+        WARN( "failed to restore %s (%lu)\n", debugstr_w(file->TargetPath), GetLastError() );
+    if (attrs != INVALID_FILE_ATTRIBUTES)
+        msi_set_file_attributes( package, file->TargetPath, attrs );
+    SetFileAttributesW( file->backup, FILE_ATTRIBUTE_NORMAL );
+    file->state = msifs_present;
+}
+#endif
+
 static UINT copy_file_attributes( MSIPACKAGE *package, MSIFILE *file, WCHAR *source )
 {
     BOOL ret;
@@ -433,6 +510,9 @@ static UINT copy_install_file(MSIPACKAGE *package, MSIFILE *file, LPWSTR source)
 
     TRACE("Copying %s to %s\n", debugstr_w(source), debugstr_w(file->TargetPath));
 
+#ifdef __REACTOS__
+    if (!prepare_file_rollback( package, file )) return ERROR_INSTALL_FAILURE;
+#endif
     gle = copy_file_attributes( package, file, source );
     if (gle == ERROR_SUCCESS)
         return gle;
@@ -503,6 +583,15 @@ static UINT create_folder( MSIPACKAGE *package, const WCHAR *dir )
     return ERROR_SUCCESS;
 }
 
+#ifdef __REACTOS__
+static void report_file( MSIPACKAGE *package, MSIFILE *file )
+{
+    if (file->reported) return;
+    file->reported = TRUE;
+    file_update_ui( package, file, L"InstallFiles" );
+}
+#endif
+
 static MSIFILE *find_file( MSIPACKAGE *package, UINT disk_id, const WCHAR *filename )
 {
     MSIFILE *file;
@@ -528,12 +617,19 @@ static BOOL installfiles_cb(MSIPACKAGE *package, LPCWSTR filename, DWORD action,
             TRACE("unknown file in cabinet (%s)\n", debugstr_w(filename));
             return FALSE;
         }
+#ifdef __REACTOS__
+        report_file( package, file );
+        if (package->user_cancelled) return FALSE;
+#endif
         if (file->state != msifs_missing && file->state != msifs_overwrite)
             return FALSE;
 
         if (!msi_is_global_assembly( file->Component ))
         {
             create_folder( package, file->Component->Directory );
+#ifdef __REACTOS__
+            if (!prepare_file_rollback( package, file )) return FALSE;
+#endif
         }
         *path = wcsdup( file->TargetPath );
         *attrs = file->Attributes;
@@ -594,7 +690,16 @@ UINT ACTION_InstallFiles(MSIPACKAGE *package)
     {
         BOOL is_global_assembly = msi_is_global_assembly( file->Component );
 
+#ifdef __REACTOS__
+        report_file( package, file );
+        if (package->user_cancelled)
+        {
+            rc = ERROR_INSTALL_USEREXIT;
+            goto done;
+        }
+#else
         file_update_ui( package, file, L"InstallFiles" );
+#endif
 
         rc = msi_load_media_info( package, file->Sequence, mi );
         if (rc != ERROR_SUCCESS)
@@ -629,6 +734,13 @@ UINT ACTION_InstallFiles(MSIPACKAGE *package)
 
             if (file->IsCompressed && !msi_cabextract(package, mi, &data))
             {
+#ifdef __REACTOS__
+                if (package->user_cancelled)
+                {
+                    rc = ERROR_INSTALL_USEREXIT;
+                    goto done;
+                }
+#endif
                 ERR("Failed to extract cabinet: %s\n", debugstr_w(mi->cabinet));
                 rc = ERROR_INSTALL_FAILURE;
                 goto done;
@@ -1554,6 +1666,15 @@ UINT ACTION_RemoveFiles( MSIPACKAGE *package )
     if (package->script == SCRIPT_NONE)
         return msi_schedule_action(package, SCRIPT_INSTALL, L"RemoveFiles");
 
+#ifdef __REACTOS__
+    if (package->need_rollback)
+    {
+        LIST_FOR_EACH_ENTRY( file, &package->files, MSIFILE, entry )
+            rollback_file( package, file );
+        goto folders;
+    }
+#endif
+
     r = MSI_DatabaseOpenViewW(package->db, L"SELECT * FROM `RemoveFile`", &view);
     if (r == ERROR_SUCCESS)
     {
@@ -1565,11 +1686,15 @@ UINT ACTION_RemoveFiles( MSIPACKAGE *package )
 
     LIST_FOR_EACH_ENTRY( file, &package->files, MSIFILE, entry )
     {
+#ifndef __REACTOS__
         MSIRECORD *uirow;
+#endif
         VS_FIXEDFILEINFO *ver;
 
         comp = file->Component;
+#ifndef __REACTOS__
         file_update_ui( package, file, L"RemoveFiles" );
+#endif
 
         comp->Action = msi_get_component_action( package, comp );
         if (comp->Action != INSTALLSTATE_ABSENT || comp->Installed == INSTALLSTATE_SOURCE)
@@ -1608,13 +1733,20 @@ UINT ACTION_RemoveFiles( MSIPACKAGE *package )
         }
         file->state = msifs_missing;
 
+#ifdef __REACTOS__
+        file_update_ui( package, file, L"RemoveFiles" );
+#else
         uirow = MSI_CreateRecord( 9 );
         MSI_RecordSetStringW( uirow, 1, file->FileName );
         MSI_RecordSetStringW( uirow, 9, comp->Directory );
         MSI_ProcessMessage(package, INSTALLMESSAGE_ACTIONDATA, uirow);
         msiobj_release( &uirow->hdr );
+#endif
     }
 
+#ifdef __REACTOS__
+folders:
+#endif
     LIST_FOR_EACH_ENTRY( comp, &package->components, MSICOMPONENT, entry )
     {
         comp->Action = msi_get_component_action( package, comp );
