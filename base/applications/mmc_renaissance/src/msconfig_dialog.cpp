@@ -64,6 +64,11 @@ Sheet* sheetOf(HWND h){return reinterpret_cast<Sheet*>(GetWindowLongPtrW(h,DWLP_
 void bindSheet(HWND h,LPARAM l){SetWindowLongPtrW(h,DWLP_USER,reinterpret_cast<PROPSHEETPAGEW*>(l)->lParam);}
 void changed(HWND h){PropSheet_Changed(GetParent(h),h);}
 bool applying(LPARAM l){return reinterpret_cast<NMHDR*>(l)->code==PSN_APPLY;}
+// The shares are the Windows column widths; the last column takes the rest, so a selected row spans the list at any DPI.
+void fitColumns(HWND list,std::initializer_list<int> shares){
+    RECT r{};GetClientRect(list,&r);int total=0,used=0,i=0;for(int s:shares)total+=s;
+    for(int s:shares){int w=i+1==int(shares.size())?r.right-used:MulDiv(r.right,s,total);ListView_SetColumnWidth(list,i++,w);used+=w;}
+}
 void report(HWND h,const Failure& f){MessageBoxW(h,describe(f).c_str(),L"System Configuration",MB_ICONERROR);}
 // Elevated launches name the System32 file itself: no ShellExecute, so no App Paths or association lookup in HKCU.
 void launchSystemTool(HWND h,const wchar_t* program,const wchar_t* args){DWORD e=startSystemTool(program,args);if(e)report(h,Failure{L"Start "+Text(program),e,false});}
@@ -242,8 +247,8 @@ INT_PTR CALLBACK servicesPage(HWND h,UINT m,WPARAM w,LPARAM l){
     auto page=reinterpret_cast<ServicesPage*>(GetPropW(h,L"OrosiServices"));
     if(m==WM_INITDIALOG){bindSheet(h,l);page=new ServicesPage;SetPropW(h,L"OrosiServices",page);HWND list=GetDlgItem(h,2201);
         ListView_SetExtendedListViewStyle(list,LVS_EX_CHECKBOXES|LVS_EX_FULLROWSELECT);
-        const wchar_t* cols[]={L"Service",L"Manufacturer",L"Status",L"Date Disabled"};int widths[]={190,150,70,90};
-        for(int i=0;i<4;++i){LVCOLUMNW c{LVCF_TEXT|LVCF_WIDTH};c.pszText=const_cast<LPWSTR>(cols[i]);c.cx=widths[i];ListView_InsertColumn(list,i,&c);}
+        const wchar_t* cols[]={L"Service",L"Manufacturer",L"Status",L"Date Disabled"};
+        for(int i=0;i<4;++i){LVCOLUMNW c{LVCF_TEXT};c.pszText=const_cast<LPWSTR>(cols[i]);ListView_InsertColumn(list,i,&c);}
         Svc scm{OpenSCManagerW(nullptr,nullptr,SC_MANAGER_CONNECT|SC_MANAGER_ENUMERATE_SERVICE)};
         if(scm.h){std::vector<BYTE> buf(256*1024);DWORD needed=0,count=0,resume=0;
             if(EnumServicesStatusExW(scm.h,SC_ENUM_PROCESS_INFO,SERVICE_WIN32,SERVICE_STATE_ALL,buf.data(),DWORD(buf.size()),&needed,&count,&resume,nullptr)||GetLastError()==ERROR_MORE_DATA){
@@ -253,7 +258,7 @@ INT_PTR CALLBACK servicesPage(HWND h,UINT m,WPARAM w,LPARAM l){
                     wchar_t d[64]{};DWORD n=sizeof(d);if(RegGetValueW(HKEY_LOCAL_MACHINE,(Text(State)+L"\\servicesdate").c_str(),r.name.c_str(),RRF_RT_REG_SZ,nullptr,d,&n)==ERROR_SUCCESS)r.date=d;
                     page->rows.push_back(std::move(r));}}}
         std::sort(page->rows.begin(),page->rows.end(),[](auto& a,auto& b){return _wcsicmp(a.display.c_str(),b.display.c_str())<0;});
-        fillServices(h,*page);return TRUE;}
+        fillServices(h,*page);fitColumns(list,{190,150,70,90});return TRUE;}
     if(m==WM_DESTROY){delete page;RemovePropW(h,L"OrosiServices");return FALSE;}
     if(!page)return FALSE;
     if(m==WM_COMMAND&&HIWORD(w)==BN_CLICKED){int id=LOWORD(w);HWND list=GetDlgItem(h,2201);
@@ -296,9 +301,9 @@ const Tool tools[]={
 INT_PTR CALLBACK toolsPage(HWND h,UINT m,WPARAM w,LPARAM l){
     HWND list=GetDlgItem(h,2401);
     if(m==WM_INITDIALOG){bindSheet(h,l);ListView_SetExtendedListViewStyle(list,LVS_EX_FULLROWSELECT);
-        LVCOLUMNW c{LVCF_TEXT|LVCF_WIDTH};c.pszText=const_cast<LPWSTR>(L"Tool Name");c.cx=170;ListView_InsertColumn(list,0,&c);c.pszText=const_cast<LPWSTR>(L"Description");c.cx=330;ListView_InsertColumn(list,1,&c);
+        LVCOLUMNW c{LVCF_TEXT};c.pszText=const_cast<LPWSTR>(L"Tool Name");ListView_InsertColumn(list,0,&c);c.pszText=const_cast<LPWSTR>(L"Description");ListView_InsertColumn(list,1,&c);
         for(int i=0;i<int(std::size(tools));++i){LVITEMW it{LVIF_TEXT};it.iItem=i;it.pszText=const_cast<LPWSTR>(tools[i].name);ListView_InsertItem(list,&it);ListView_SetItemText(list,i,1,const_cast<LPWSTR>(tools[i].description));}
-        ListView_SetItemState(list,0,LVIS_SELECTED|LVIS_FOCUSED,LVIS_SELECTED|LVIS_FOCUSED);return TRUE;}
+        fitColumns(list,{170,330});ListView_SetItemState(list,0,LVIS_SELECTED|LVIS_FOCUSED,LVIS_SELECTED|LVIS_FOCUSED);return TRUE;}
     auto chosen=[&]{int i=ListView_GetNextItem(list,-1,LVNI_SELECTED);return i>=0&&i<int(std::size(tools))?&tools[i]:nullptr;};
     if(m==WM_NOTIFY){auto n=reinterpret_cast<NMHDR*>(l);
         if(n->idFrom==2401&&n->code==LVN_ITEMCHANGED){if(auto t=chosen()){wchar_t sys[MAX_PATH]{};GetSystemDirectoryW(sys,MAX_PATH);
