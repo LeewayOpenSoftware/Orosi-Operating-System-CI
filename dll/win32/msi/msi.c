@@ -1802,7 +1802,7 @@ UINT WINAPI MsiGetPatchInfoExW(LPCWSTR szPatchCode, LPCWSTR szProductCode,
                                   &prod, FALSE) != ERROR_SUCCESS)
             goto done;
 
-        res = RegOpenKeyExW(prod, L"Patches", 0, KEY_ALL_ACCESS, &prodpatches);
+        res = RegOpenKeyExW(prod, L"Patches", 0, KEY_READ, &prodpatches);
         if (res != ERROR_SUCCESS)
             goto done;
 
